@@ -1,6 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { MongoMemoryServer } from 'mongodb-memory-server';
@@ -12,6 +11,7 @@ describe('AppController (e2e)', () => {
 
   beforeAll(async () => {
     mongod = await MongoMemoryServer.create();
+    process.env.MONGO_URI = mongod.getUri();
   });
 
   afterAll(async () => {
@@ -21,10 +21,7 @@ describe('AppController (e2e)', () => {
   beforeEach(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    })
-      .overrideModule(MongooseModule)
-      .useModule(MongooseModule.forRoot(mongod.getUri()))
-      .compile();
+    }).compile();
 
     app = moduleFixture.createNestApplication();
     await app.init();
@@ -35,6 +32,9 @@ describe('AppController (e2e)', () => {
   });
 
   it('/ (GET)', () => {
-    return request(app.getHttpServer()).get('/').expect(200).expect('Hello World!');
+    return request(app.getHttpServer())
+      .get('/')
+      .expect(200)
+      .expect('Hello World!');
   });
 });
