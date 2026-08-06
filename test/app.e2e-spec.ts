@@ -1,30 +1,30 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, Module } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
 import request from 'supertest';
 import { App } from 'supertest/types';
-import { ConfigModule } from '@nestjs/config';
-import { ThrottlerModule } from '@nestjs/throttler';
-import configuration from './../src/config/configuration';
-import { AppController } from './../src/app.controller';
-import { AppService } from './../src/app.service';
-
-@Module({
-  imports: [
-    ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
-    ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }]),
-  ],
-  controllers: [AppController],
-  providers: [AppService],
-})
-class TestAppModule {}
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { AppModule } from './../src/app.module';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
+  let mongod: MongoMemoryServer;
+
+  beforeAll(async () => {
+    mongod = await MongoMemoryServer.create();
+  });
+
+  afterAll(async () => {
+    await mongod.stop();
+  });
 
   beforeEach(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [TestAppModule],
-    }).compile();
+      imports: [AppModule],
+    })
+      .overrideModule(MongooseModule)
+      .useModule(MongooseModule.forRoot(mongod.getUri()))
+      .compile();
 
     app = moduleFixture.createNestApplication();
     await app.init();
@@ -35,9 +35,6 @@ describe('AppController (e2e)', () => {
   });
 
   it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect('Hello World!');
+    return request(app.getHttpServer()).get('/').expect(200).expect('Hello World!');
   });
 });
