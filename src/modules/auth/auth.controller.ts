@@ -12,7 +12,6 @@ import type { Request } from 'express';
 import { ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { Public } from '../../common/decorators/public.decorator';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { AuthService } from './auth.service';
@@ -80,13 +79,11 @@ export class AuthController {
     return this.authService.loginWithGoogle(req.user);
   }
 
-  @UseGuards(JwtAuthGuard)
   @Get('sessions')
   listSessions(@CurrentUser() user: AuthenticatedUser) {
     return this.authService.listSessions(user.userId);
   }
 
-  @UseGuards(JwtAuthGuard)
   @Delete('sessions/:id')
   revokeSession(
     @CurrentUser() user: AuthenticatedUser,
