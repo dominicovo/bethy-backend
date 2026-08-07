@@ -8,20 +8,28 @@ import { Model } from 'mongoose';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { UsersService } from '../users/users.service';
+import { MailService } from '../mail/mail.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { RequestOtpDto } from './dto/request-otp.dto';
+import { VerifyOtpDto } from './dto/verify-otp.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import {
   RefreshToken,
   RefreshTokenDocument,
 } from './schemas/refresh-token.schema';
+import { OtpCode, OtpCodeDocument } from './schemas/otp-code.schema';
 
 @Injectable()
 export class AuthService {
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
+    private mailService: MailService,
     @InjectModel(RefreshToken.name)
     private refreshTokenModel: Model<RefreshTokenDocument>,
+    @InjectModel(OtpCode.name)
+    private otpModel: Model<OtpCodeDocument>,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -45,6 +53,10 @@ export class AuthService {
 
     const matches = await bcrypt.compare(dto.password, user.passwordHash);
     if (!matches) throw new UnauthorizedException('Invalid credentials');
+
+    if (!user.isEmailVerified) {
+      throw new UnauthorizedException('Email not verified');
+    }
 
     return this.issueTokens(
       user._id.toString(),
@@ -82,5 +94,75 @@ export class AuthService {
     await this.refreshTokenModel.create({ userId, tokenHash });
 
     return { accessToken, refreshToken };
+  }
+
+  private generateCode(): string {
+    return Math.floor(100000 + Math.random() * 900000).toString();
+  }
+
+  async requestOtp(dto: RequestOtpDto): Promise<void> {
+    const code = this.generateCode();
+    await this.otpModel.create({
+      email: dto.email,
+      code,
+      purpose: dto.purpose,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      consumed: false,
+    });
+    await this.mailService.sendOtpEmail(dto.email, code);
+  }
+
+  async verifyOtp(
+    dto: VerifyOtpDto,
+  ): Promise<
+    { accessToken: string; refreshToken: string } | { resetToken: string }
+  > {
+    const otp = await this.otpModel.findOne({
+      email: dto.email,
+      code: dto.code,
+      purpose: dto.purpose,
+      consumed: false,
+    });
+    if (!otp || otp.expiresAt < new Date()) {
+      throw new UnauthorizedException('Invalid or expired code');
+    }
+    otp.consumed = true;
+    await otp.save();
+
+    if (dto.purpose === 'signup') {
+      const user = await this.usersService.findByEmail(dto.email);
+      if (!user) throw new UnauthorizedException('User not found');
+      await this.usersService.markEmailVerified(user._id.toString());
+      return this.issueTokens(user._id.toString(), user.email, user.role);
+    }
+
+    // purpose === 'reset': issue a short-lived reset token instead of logging in
+    const resetToken = this.jwtService.sign(
+      { email: dto.email, purpose: 'reset' },
+      { secret: process.env.JWT_ACCESS_SECRET, expiresIn: '15m' },
+    );
+    return { resetToken };
+  }
+
+  async resetPassword(dto: ResetPasswordDto): Promise<void> {
+    let payload: { email: string; purpose: string };
+    try {
+      payload = this.jwtService.verify(dto.resetToken, {
+        secret: process.env.JWT_ACCESS_SECRET,
+      });
+    } catch {
+      throw new UnauthorizedException('Invalid or expired reset token');
+    }
+    if (payload.purpose !== 'reset') {
+      throw new UnauthorizedException('Invalid reset token');
+    }
+
+    const user = await this.usersService.findByEmail(payload.email);
+    if (!user) throw new UnauthorizedException('User not found');
+
+    const passwordHash = await bcrypt.hash(dto.newPassword, 10);
+    await this.usersService.update(user._id.toString(), {
+      passwordHash,
+    } as any);
   }
 }

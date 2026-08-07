@@ -6,12 +6,24 @@ import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
 import { UsersService } from '../users/users.service';
 import { RefreshToken } from './schemas/refresh-token.schema';
+import { OtpCode } from './schemas/otp-code.schema';
+import { MailService } from '../mail/mail.service';
 
 describe('AuthService.login', () => {
   let service: AuthService;
-  const usersService = { findByEmail: jest.fn(), create: jest.fn() };
-  const jwtService = { sign: jest.fn().mockReturnValue('signed-token') };
+  const usersService = {
+    findByEmail: jest.fn(),
+    create: jest.fn(),
+    markEmailVerified: jest.fn(),
+    update: jest.fn(),
+  };
+  const jwtService = {
+    sign: jest.fn().mockReturnValue('signed-token'),
+    verify: jest.fn(),
+  };
   const refreshTokenModel = { create: jest.fn() };
+  const otpModel = { create: jest.fn(), findOne: jest.fn() };
+  const mailService = { sendOtpEmail: jest.fn(), sendInviteEmail: jest.fn() };
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
@@ -23,6 +35,8 @@ describe('AuthService.login', () => {
           provide: getModelToken(RefreshToken.name),
           useValue: refreshTokenModel,
         },
+        { provide: getModelToken(OtpCode.name), useValue: otpModel },
+        { provide: MailService, useValue: mailService },
       ],
     }).compile();
     service = module.get(AuthService);
@@ -60,5 +74,148 @@ describe('AuthService.login', () => {
     await expect(
       service.login({ email: 'ada@bethy.app', password: 'wrong' }),
     ).rejects.toThrow(UnauthorizedException);
+  });
+});
+
+describe('AuthService OTP flow', () => {
+  let service: AuthService;
+  const usersService = {
+    findByEmail: jest.fn(),
+    create: jest.fn(),
+    markEmailVerified: jest.fn(),
+    update: jest.fn(),
+  };
+  const jwtService = {
+    sign: jest.fn().mockReturnValue('signed-token'),
+    verify: jest.fn(),
+  };
+  const refreshTokenModel = { create: jest.fn() };
+  const otpModel = { create: jest.fn(), findOne: jest.fn() };
+  const mailService = { sendOtpEmail: jest.fn(), sendInviteEmail: jest.fn() };
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: UsersService, useValue: usersService },
+        { provide: JwtService, useValue: jwtService },
+        {
+          provide: getModelToken(RefreshToken.name),
+          useValue: refreshTokenModel,
+        },
+        { provide: getModelToken(OtpCode.name), useValue: otpModel },
+        { provide: MailService, useValue: mailService },
+      ],
+    }).compile();
+    service = module.get(AuthService);
+    jest.clearAllMocks();
+  });
+
+  it('rejects login for an unverified user', async () => {
+    usersService.findByEmail.mockResolvedValue({
+      _id: '1',
+      email: 'ada@bethy.app',
+      passwordHash: await bcrypt.hash('password123', 10),
+      isEmailVerified: false,
+    });
+
+    await expect(
+      service.login({ email: 'ada@bethy.app', password: 'password123' }),
+    ).rejects.toThrow('Email not verified');
+  });
+
+  it('generates and emails a 6-digit OTP on request', async () => {
+    otpModel.create.mockResolvedValue({});
+    await service.requestOtp({ email: 'ada@bethy.app', purpose: 'signup' });
+
+    expect(otpModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        email: 'ada@bethy.app',
+        purpose: 'signup',
+        consumed: false,
+      }),
+    );
+    expect(mailService.sendOtpEmail).toHaveBeenCalledWith(
+      'ada@bethy.app',
+      expect.any(String),
+    );
+  });
+
+  it('verifies a correct signup OTP and returns tokens', async () => {
+    otpModel.findOne.mockResolvedValue({
+      _id: 'o1',
+      code: '123456',
+      consumed: false,
+      expiresAt: new Date(Date.now() + 60000),
+      save: jest.fn(),
+    });
+    usersService.findByEmail.mockResolvedValue({
+      _id: '1',
+      email: 'ada@bethy.app',
+      role: 'MEMBER',
+    });
+    refreshTokenModel.create.mockResolvedValue({});
+
+    const result = await service.verifyOtp({
+      email: 'ada@bethy.app',
+      code: '123456',
+      purpose: 'signup',
+    });
+
+    expect(usersService.markEmailVerified).toHaveBeenCalledWith('1');
+    expect((result as { accessToken?: string }).accessToken).toBeDefined();
+  });
+
+  it('rejects an expired or unknown OTP', async () => {
+    otpModel.findOne.mockResolvedValue(null);
+
+    await expect(
+      service.verifyOtp({
+        email: 'ada@bethy.app',
+        code: '000000',
+        purpose: 'signup',
+      }),
+    ).rejects.toThrow('Invalid or expired code');
+  });
+
+  it('issues a reset token for a verified reset OTP', async () => {
+    otpModel.findOne.mockResolvedValue({
+      _id: 'o2',
+      code: '654321',
+      consumed: false,
+      expiresAt: new Date(Date.now() + 60000),
+      save: jest.fn(),
+    });
+
+    const result = await service.verifyOtp({
+      email: 'ada@bethy.app',
+      code: '654321',
+      purpose: 'reset',
+    });
+
+    expect((result as { resetToken?: string }).resetToken).toBeDefined();
+  });
+
+  it('resets the password for a valid reset token', async () => {
+    jwtService.verify.mockReturnValue({
+      email: 'ada@bethy.app',
+      purpose: 'reset',
+    });
+    usersService.findByEmail.mockResolvedValue({
+      _id: '1',
+      email: 'ada@bethy.app',
+    });
+    usersService.update.mockResolvedValue({});
+
+    await service.resetPassword({
+      resetToken: 'valid-token',
+      newPassword: 'newpassword123',
+    });
+
+    expect(usersService.update).toHaveBeenCalledWith(
+      '1',
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+      expect.objectContaining({ passwordHash: expect.any(String) }),
+    );
   });
 });
