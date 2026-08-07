@@ -43,8 +43,6 @@ export class UsersController {
   ) {
     if (!file) throw new BadRequestException('No file provided');
     const { url } = await this.uploadService.uploadFile(file.buffer, 'avatars');
-    return this.usersService.update(user.userId, {
-      avatarUrl: url,
-    } as UpdateUserDto);
+    return this.usersService.update(user.userId, { avatarUrl: url });
   }
 }

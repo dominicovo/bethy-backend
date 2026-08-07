@@ -161,5 +161,45 @@ describe('Workspace (e2e)', () => {
       const body = res.body as { name?: string };
       expect(body.name).toBe('Marge Updated');
     });
+
+    it('updates self-service profile fields (phone, city, address, country, username, bio, theme) via PATCH /users/me', async () => {
+      const res = await request(app.getHttpServer())
+        .patch('/users/me')
+        .set('Authorization', `Bearer ${memberAccessToken}`)
+        .send({
+          phone: '+15551234567',
+          city: 'Lagos',
+          address: '1 Bethy Way',
+          country: 'Nigeria',
+          username: 'marge_m',
+          bio: 'Building things.',
+          theme: 'dark',
+        })
+        .expect(200);
+      const body = res.body as {
+        phone?: string;
+        city?: string;
+        address?: string;
+        country?: string;
+        username?: string;
+        bio?: string;
+        theme?: string;
+      };
+      expect(body.phone).toBe('+15551234567');
+      expect(body.city).toBe('Lagos');
+      expect(body.address).toBe('1 Bethy Way');
+      expect(body.country).toBe('Nigeria');
+      expect(body.username).toBe('marge_m');
+      expect(body.bio).toBe('Building things.');
+      expect(body.theme).toBe('dark');
+    });
+
+    it('rejects an invalid theme value on PATCH /users/me', async () => {
+      await request(app.getHttpServer())
+        .patch('/users/me')
+        .set('Authorization', `Bearer ${memberAccessToken}`)
+        .send({ theme: 'neon' })
+        .expect(400);
+    });
   });
 });
