@@ -10,6 +10,7 @@ import {
 import { OtpCode, OtpCodeSchema } from './schemas/otp-code.schema';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
+import { GoogleStrategy } from './strategies/google.strategy';
 
 @Module({
   imports: [
@@ -21,7 +22,7 @@ import { AuthController } from './auth.controller';
       { name: OtpCode.name, schema: OtpCodeSchema },
     ]),
   ],
-  providers: [AuthService],
+  providers: [AuthService, GoogleStrategy],
   controllers: [AuthController],
   exports: [AuthService],
 })

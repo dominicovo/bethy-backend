@@ -207,6 +207,23 @@ export class AuthService {
     return this.issueTokens(user._id.toString(), user.email, user.role);
   }
 
+  async loginWithGoogle(profile: {
+    email: string;
+    name: string;
+    googleId: string;
+  }): Promise<{ accessToken: string; refreshToken: string }> {
+    let user = await this.usersService.findByEmail(profile.email);
+    if (!user) {
+      user = await this.usersService.create({
+        name: profile.name,
+        email: profile.email,
+        googleId: profile.googleId,
+        isEmailVerified: true,
+      });
+    }
+    return this.issueTokens(user._id.toString(), user.email, user.role);
+  }
+
   async listSessions(userId: string): Promise<RefreshTokenDocument[]> {
     return this.refreshTokenModel
       .find({ userId, revoked: false })

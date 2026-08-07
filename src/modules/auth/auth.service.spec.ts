@@ -463,3 +463,82 @@ describe('AuthService.listSessions / revokeSession', () => {
     expect(exec).toHaveBeenCalled();
   });
 });
+
+describe('AuthService.loginWithGoogle', () => {
+  let service: AuthService;
+  const usersService = {
+    findByEmail: jest.fn(),
+    findById: jest.fn(),
+    create: jest.fn(),
+    markEmailVerified: jest.fn(),
+    update: jest.fn(),
+  };
+  const jwtService = {
+    sign: jest.fn().mockReturnValue('signed-token'),
+    verify: jest.fn(),
+  };
+  const refreshTokenModel = { create: jest.fn() };
+  const otpModel = { create: jest.fn(), findOne: jest.fn() };
+  const mailService = { sendOtpEmail: jest.fn(), sendInviteEmail: jest.fn() };
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: UsersService, useValue: usersService },
+        { provide: JwtService, useValue: jwtService },
+        {
+          provide: getModelToken(RefreshToken.name),
+          useValue: refreshTokenModel,
+        },
+        { provide: getModelToken(OtpCode.name), useValue: otpModel },
+        { provide: MailService, useValue: mailService },
+      ],
+    }).compile();
+    service = module.get(AuthService);
+    jest.clearAllMocks();
+  });
+
+  it('creates a new verified user on first Google login', async () => {
+    usersService.findByEmail.mockResolvedValue(null);
+    usersService.create.mockResolvedValue({
+      _id: '2',
+      email: 'ada@gmail.com',
+      role: 'MEMBER',
+    });
+    refreshTokenModel.create.mockResolvedValue({});
+
+    const result = await service.loginWithGoogle({
+      email: 'ada@gmail.com',
+      name: 'Ada',
+      googleId: 'g-123',
+    });
+
+    expect(usersService.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        email: 'ada@gmail.com',
+        googleId: 'g-123',
+        isEmailVerified: true,
+      }),
+    );
+    expect(result.accessToken).toBeDefined();
+  });
+
+  it('logs in an existing user matched by email', async () => {
+    usersService.findByEmail.mockResolvedValue({
+      _id: '3',
+      email: 'existing@gmail.com',
+      role: 'MEMBER',
+    });
+    refreshTokenModel.create.mockResolvedValue({});
+
+    const result = await service.loginWithGoogle({
+      email: 'existing@gmail.com',
+      name: 'Existing',
+      googleId: 'g-456',
+    });
+
+    expect(usersService.create).not.toHaveBeenCalled();
+    expect(result.accessToken).toBeDefined();
+  });
+});

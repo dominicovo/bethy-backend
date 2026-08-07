@@ -5,9 +5,12 @@ import {
   Get,
   Param,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { ApiTags } from '@nestjs/swagger';
+import { AuthGuard } from '@nestjs/passport';
 import { Public } from '../../common/decorators/public.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard'; // created in Task 8
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -19,6 +22,10 @@ import { RequestOtpDto } from './dto/request-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
+
+interface GoogleAuthenticatedRequest extends Request {
+  user: { email: string; name: string; googleId: string };
+}
 
 @ApiTags('auth')
 @Controller('auth')
@@ -59,6 +66,18 @@ export class AuthController {
   @Post('refresh')
   refresh(@Body() dto: RefreshTokenDto) {
     return this.authService.refresh(dto.refreshToken);
+  }
+
+  @Public()
+  @Get('google')
+  @UseGuards(AuthGuard('google'))
+  googleAuth() {}
+
+  @Public()
+  @Get('google/callback')
+  @UseGuards(AuthGuard('google'))
+  googleCallback(@Req() req: GoogleAuthenticatedRequest) {
+    return this.authService.loginWithGoogle(req.user);
   }
 
   @UseGuards(JwtAuthGuard)
