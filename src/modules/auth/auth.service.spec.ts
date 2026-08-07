@@ -1,5 +1,8 @@
 import { Test } from '@nestjs/testing';
-import { UnauthorizedException } from '@nestjs/common';
+import {
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
 import * as bcrypt from 'bcrypt';
@@ -141,6 +144,17 @@ describe('AuthService OTP flow', () => {
     );
   });
 
+  it('surfaces a mail-sending failure as ServiceUnavailableException', async () => {
+    otpModel.create.mockResolvedValue({});
+    mailService.sendOtpEmail.mockRejectedValueOnce(
+      new Error('Resend API down'),
+    );
+
+    await expect(
+      service.requestOtp({ email: 'ada@bethy.app', purpose: 'signup' }),
+    ).rejects.toThrow(ServiceUnavailableException);
+  });
+
   it('verifies a correct signup OTP and returns tokens', async () => {
     otpModel.findOne.mockResolvedValue({
       _id: 'o1',
@@ -173,6 +187,24 @@ describe('AuthService OTP flow', () => {
       service.verifyOtp({
         email: 'ada@bethy.app',
         code: '000000',
+        purpose: 'signup',
+      }),
+    ).rejects.toThrow('Invalid or expired code');
+  });
+
+  it('rejects an OTP that exists but has already expired', async () => {
+    otpModel.findOne.mockResolvedValue({
+      _id: 'o3',
+      code: '111111',
+      consumed: false,
+      expiresAt: new Date(Date.now() - 60000),
+      save: jest.fn(),
+    });
+
+    await expect(
+      service.verifyOtp({
+        email: 'ada@bethy.app',
+        code: '111111',
         purpose: 'signup',
       }),
     ).rejects.toThrow('Invalid or expired code');
@@ -217,5 +249,37 @@ describe('AuthService OTP flow', () => {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
       expect.objectContaining({ passwordHash: expect.any(String) }),
     );
+  });
+
+  it('throws UnauthorizedException for an invalid or malformed reset token', async () => {
+    jwtService.verify.mockImplementation(() => {
+      throw new Error('jwt malformed');
+    });
+
+    await expect(
+      service.resetPassword({
+        resetToken: 'not-a-real-token',
+        newPassword: 'newpassword123',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    expect(usersService.update).not.toHaveBeenCalled();
+  });
+
+  it('throws UnauthorizedException for an expired reset token', async () => {
+    jwtService.verify.mockImplementation(() => {
+      const err = new Error('jwt expired');
+      err.name = 'TokenExpiredError';
+      throw err;
+    });
+
+    await expect(
+      service.resetPassword({
+        resetToken: 'expired-token',
+        newPassword: 'newpassword123',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    expect(usersService.update).not.toHaveBeenCalled();
   });
 });

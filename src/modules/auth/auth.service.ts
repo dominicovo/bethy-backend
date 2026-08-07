@@ -1,6 +1,7 @@
 import {
   Injectable,
   ConflictException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -109,7 +110,13 @@ export class AuthService {
       expiresAt: new Date(Date.now() + 10 * 60 * 1000),
       consumed: false,
     });
-    await this.mailService.sendOtpEmail(dto.email, code);
+    try {
+      await this.mailService.sendOtpEmail(dto.email, code);
+    } catch {
+      throw new ServiceUnavailableException(
+        'Unable to send verification email, please try again later',
+      );
+    }
   }
 
   async verifyOtp(
