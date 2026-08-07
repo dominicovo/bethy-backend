@@ -172,4 +172,51 @@ export class AuthService {
       passwordHash,
     } as any);
   }
+
+  async refresh(
+    refreshToken: string,
+  ): Promise<{ accessToken: string; refreshToken: string }> {
+    let payload: { sub: string };
+    try {
+      payload = this.jwtService.verify(refreshToken, {
+        secret: process.env.JWT_REFRESH_SECRET,
+      });
+    } catch {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    const candidates = await this.refreshTokenModel.find({
+      userId: payload.sub,
+      revoked: false,
+    });
+    let matched: RefreshTokenDocument | null = null;
+    for (const candidate of candidates) {
+      if (await bcrypt.compare(refreshToken, candidate.tokenHash)) {
+        matched = candidate;
+        break;
+      }
+    }
+    if (!matched) throw new UnauthorizedException('Invalid refresh token');
+
+    matched.revoked = true;
+    await matched.save();
+
+    const user = await this.usersService.findById(payload.sub);
+    if (!user) throw new UnauthorizedException('User not found');
+
+    return this.issueTokens(user._id.toString(), user.email, user.role);
+  }
+
+  async listSessions(userId: string): Promise<RefreshTokenDocument[]> {
+    return this.refreshTokenModel
+      .find({ userId, revoked: false })
+      .sort({ lastActiveAt: -1 })
+      .exec();
+  }
+
+  async revokeSession(userId: string, sessionId: string): Promise<void> {
+    await this.refreshTokenModel
+      .updateOne({ _id: sessionId, userId }, { revoked: true })
+      .exec();
+  }
 }
