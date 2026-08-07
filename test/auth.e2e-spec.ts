@@ -30,6 +30,14 @@ describe('Auth (e2e)', () => {
     // compiles, same as MONGO_URI above.
     process.env.JWT_ACCESS_SECRET ??= 'test-access-secret';
     process.env.JWT_REFRESH_SECRET ??= 'test-refresh-secret';
+    // GoogleStrategy's underlying passport-oauth2 Strategy throws at
+    // construction time if clientID/clientSecret/callbackURL are falsy, and
+    // AuthModule instantiates it eagerly as a provider — so these need a
+    // value before AppModule compiles too, same as the JWT secrets above.
+    process.env.GOOGLE_CLIENT_ID ??= 'test-google-client-id';
+    process.env.GOOGLE_CLIENT_SECRET ??= 'test-google-client-secret';
+    process.env.GOOGLE_CALLBACK_URL ??=
+      'http://localhost:3001/auth/google/callback';
 
     const moduleRef: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -145,5 +153,57 @@ describe('Auth (e2e)', () => {
       .post('/auth/login')
       .send({ email: 'ada@bethy.app', password: 'newpassword456' })
       .expect(201);
+  });
+
+  describe('protected routes', () => {
+    it('rejects unauthenticated access to a protected route', async () => {
+      await request(app.getHttpServer()).get('/auth/sessions').expect(401);
+    });
+
+    it('rejects access to a protected route with an invalid token', async () => {
+      await request(app.getHttpServer())
+        .get('/auth/sessions')
+        .set('Authorization', 'Bearer not-a-real-token')
+        .expect(401);
+    });
+
+    it('allows access to a protected route with a valid access token', async () => {
+      // Use a dedicated, verified user so this test doesn't depend on the
+      // order/state of the earlier register/reset-password tests above.
+      const email = 'grace@bethy.app';
+      const password = 'password123';
+
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ name: 'Grace Hopper', email, password })
+        .expect(201);
+
+      await request(app.getHttpServer())
+        .post('/auth/otp/request')
+        .send({ email, purpose: 'signup' })
+        .expect(201);
+
+      const otpDoc = await otpModel
+        .findOne({ email, purpose: 'signup' })
+        .sort({ createdAt: -1 })
+        .exec();
+      expect(otpDoc).not.toBeNull();
+      const code = otpDoc!.code;
+
+      const verifyRes = await request(app.getHttpServer())
+        .post('/auth/otp/verify')
+        .send({ email, code, purpose: 'signup' })
+        .expect(201);
+
+      const verifyBody = verifyRes.body as { accessToken?: string };
+      expect(verifyBody.accessToken).toBeDefined();
+
+      const sessionsRes = await request(app.getHttpServer())
+        .get('/auth/sessions')
+        .set('Authorization', `Bearer ${verifyBody.accessToken}`)
+        .expect(200);
+
+      expect(Array.isArray(sessionsRes.body)).toBe(true);
+    });
   });
 });

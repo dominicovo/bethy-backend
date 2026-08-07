@@ -12,6 +12,16 @@ describe('AppController (e2e)', () => {
   beforeAll(async () => {
     mongod = await MongoMemoryServer.create();
     process.env.MONGO_URI = mongod.getUri();
+    // No .env file exists in this worktree (by design — .env is gitignored).
+    // JwtStrategy and GoogleStrategy are instantiated eagerly as AuthModule
+    // providers and read these directly from process.env / ConfigService, so
+    // they must be set before AppModule compiles, same as MONGO_URI above.
+    process.env.JWT_ACCESS_SECRET ??= 'test-access-secret';
+    process.env.JWT_REFRESH_SECRET ??= 'test-refresh-secret';
+    process.env.GOOGLE_CLIENT_ID ??= 'test-google-client-id';
+    process.env.GOOGLE_CLIENT_SECRET ??= 'test-google-client-secret';
+    process.env.GOOGLE_CALLBACK_URL ??=
+      'http://localhost:3001/auth/google/callback';
   });
 
   afterAll(async () => {
