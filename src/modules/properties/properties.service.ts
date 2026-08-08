@@ -5,6 +5,10 @@ import { Property, PropertyDocument } from './schemas/property.schema';
 import { CreatePropertyDto } from './dto/create-property.dto';
 import { UpdatePropertyDto } from './dto/update-property.dto';
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 @Injectable()
 export class PropertiesService {
   constructor(
@@ -15,8 +19,8 @@ export class PropertiesService {
     const filter = search
       ? {
           $or: [
-            { name: new RegExp(search, 'i') },
-            { address: new RegExp(search, 'i') },
+            { name: new RegExp(escapeRegExp(search), 'i') },
+            { address: new RegExp(escapeRegExp(search), 'i') },
           ],
         }
       : {};

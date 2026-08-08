@@ -4,6 +4,7 @@ import { NotFoundException } from '@nestjs/common';
 import { PropertiesService } from './properties.service';
 import { Property } from './schemas/property.schema';
 import { CreatePropertyDto } from './dto/create-property.dto';
+import { UpdatePropertyDto } from './dto/update-property.dto';
 
 describe('PropertiesService', () => {
   let service: PropertiesService;
@@ -68,6 +69,71 @@ describe('PropertiesService', () => {
     });
 
     await expect(service.findById('missing-id')).rejects.toThrow(
+      NotFoundException,
+    );
+  });
+
+  it('treats regex-special characters in the search term literally', async () => {
+    const exec = jest.fn().mockResolvedValue([]);
+    const sort = jest.fn().mockReturnValue({ exec });
+    mockPropertyModel.find.mockReturnValue({ sort });
+
+    await expect(service.findAll('12 (Rear) Lane')).resolves.toEqual([]);
+
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+    const filter = mockPropertyModel.find.mock.calls[0][0] as {
+      $or: Array<{ name?: RegExp; address?: RegExp }>;
+    };
+    const nameRegex = filter.$or[0].name;
+    expect(nameRegex).toBeInstanceOf(RegExp);
+    // The parentheses/spaces should be escaped, not treated as a capture
+    // group, so the literal string matches and nothing throws.
+    expect(nameRegex?.test('12 (Rear) Lane')).toBe(true);
+    expect(nameRegex?.source).toBe('12 \\(Rear\\) Lane');
+  });
+
+  it('updates a property and returns the updated document', async () => {
+    const updatedProperty = { _id: 'p1', name: 'Updated Name' };
+    mockPropertyModel.findByIdAndUpdate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(updatedProperty),
+    });
+
+    const dto: UpdatePropertyDto = { name: 'Updated Name' };
+    const result = await service.update('p1', dto);
+
+    expect(mockPropertyModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      'p1',
+      dto,
+      { new: true },
+    );
+    expect(result).toBe(updatedProperty);
+  });
+
+  it('throws NotFoundException from update when the property id does not exist', async () => {
+    mockPropertyModel.findByIdAndUpdate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(null),
+    });
+
+    await expect(
+      service.update('missing-id', { name: 'Nope' }),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('removes a property when it exists', async () => {
+    mockPropertyModel.findByIdAndDelete.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ _id: 'p1' }),
+    });
+
+    await expect(service.remove('p1')).resolves.toBeUndefined();
+    expect(mockPropertyModel.findByIdAndDelete).toHaveBeenCalledWith('p1');
+  });
+
+  it('throws NotFoundException from remove when the property id does not exist', async () => {
+    mockPropertyModel.findByIdAndDelete.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(null),
+    });
+
+    await expect(service.remove('missing-id')).rejects.toThrow(
       NotFoundException,
     );
   });
