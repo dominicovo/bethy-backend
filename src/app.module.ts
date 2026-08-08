@@ -10,6 +10,7 @@ import { UsersModule } from './modules/users/users.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UploadModule } from './modules/upload/upload.module';
 import { WorkspaceModule } from './modules/workspace/workspace.module';
+import { PropertiesModule } from './modules/properties/properties.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 
@@ -27,6 +28,7 @@ import { RolesGuard } from './common/guards/roles.guard';
     AuthModule,
     UploadModule,
     WorkspaceModule,
+    PropertiesModule,
   ],
   controllers: [AppController],
   providers: [
