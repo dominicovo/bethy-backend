@@ -160,4 +160,57 @@ describe('Team (e2e)', () => {
     expect(member?.active).toBe(false);
     expect(member?.role).toBe(Role.MEMBER);
   });
+
+  describe('Team invites', () => {
+    it('rejects invite creation for a non-Manager+ role', async () => {
+      await request(app.getHttpServer())
+        .post('/team/invites')
+        .set('Authorization', `Bearer ${memberToken}`)
+        .send({ email: 'new-hire@bethy.app', role: Role.MEMBER })
+        .expect(403);
+    });
+
+    it('creates an invite as an Admin', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/team/invites')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ email: 'new-hire@bethy.app', role: Role.MEMBER })
+        .expect(201);
+      const body = res.body as { token?: string };
+      expect(body.token).toBeDefined();
+    });
+
+    it('accepts an invite and provisions a verified User + TeamMember with the invited role', async () => {
+      const inviteRes = await request(app.getHttpServer())
+        .post('/team/invites')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ email: 'second-hire@bethy.app', role: Role.MEMBER })
+        .expect(201);
+      const inviteBody = inviteRes.body as { token: string };
+
+      const acceptRes = await request(app.getHttpServer())
+        .post('/team/invites/accept')
+        .send({
+          token: inviteBody.token,
+          name: 'Second Hire',
+          password: 'password123',
+          jobTitle: 'Leasing Agent',
+          department: 'Leasing',
+        })
+        .expect(201);
+
+      const acceptBody = acceptRes.body as { accessToken?: string };
+      expect(acceptBody.accessToken).toBeDefined();
+
+      const createdUser = await userModel.findOne({
+        email: 'second-hire@bethy.app',
+      });
+      expect(createdUser?.isEmailVerified).toBe(true);
+
+      const createdMember = await teamMemberModel.findOne({
+        userId: createdUser!._id,
+      });
+      expect(createdMember?.role).toBe(Role.MEMBER);
+    });
+  });
 });
