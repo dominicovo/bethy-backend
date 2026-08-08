@@ -2,6 +2,7 @@ import { Test } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { UsersService } from './users.service';
 import { User } from './schemas/user.schema';
+import { Role } from '../../common/enums/role.enum';
 
 describe('UsersService', () => {
   let service: UsersService;
@@ -49,5 +50,18 @@ describe('UsersService', () => {
     const result = await service.findByEmail('ada@bethy.app');
     expect(mockModel.findOne).toHaveBeenCalledWith({ email: 'ada@bethy.app' });
     expect(result?.email).toBe('ada@bethy.app');
+  });
+
+  it('updates a user role', async () => {
+    mockModel.findByIdAndUpdate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ _id: '1', role: 'MEMBER' }),
+    });
+    const result = await service.updateRole('1', Role.MEMBER);
+    expect(mockModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      '1',
+      { role: Role.MEMBER },
+      { new: true },
+    );
+    expect(result?.role).toBe('MEMBER');
   });
 });

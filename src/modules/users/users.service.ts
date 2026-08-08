@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { User, UserDocument } from './schemas/user.schema';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { Role } from '../../common/enums/role.enum';
 
 @Injectable()
 export class UsersService {
@@ -28,5 +29,9 @@ export class UsersService {
     await this.userModel
       .findByIdAndUpdate(id, { isEmailVerified: true })
       .exec();
+  }
+
+  updateRole(id: string, role: Role): Promise<UserDocument | null> {
+    return this.userModel.findByIdAndUpdate(id, { role }, { new: true }).exec();
   }
 }
