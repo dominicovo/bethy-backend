@@ -6,6 +6,7 @@ import {
   PropertySchema,
 } from '../properties/schemas/property.schema';
 import { TenantsService } from './tenants.service';
+import { TenantsController } from './tenants.controller';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { TenantsService } from './tenants.service';
       { name: Property.name, schema: PropertySchema },
     ]),
   ],
+  controllers: [TenantsController],
   providers: [TenantsService],
   exports: [TenantsService],
 })
