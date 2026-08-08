@@ -7,6 +7,7 @@ import {
 } from './schemas/subscription.schema';
 import { Invoice, InvoiceSchema } from './schemas/invoice.schema';
 import { BillingService } from './billing.service';
+import { StripeService } from './stripe.service';
 
 @Module({
   imports: [
@@ -16,7 +17,7 @@ import { BillingService } from './billing.service';
       { name: Invoice.name, schema: InvoiceSchema },
     ]),
   ],
-  providers: [BillingService],
-  exports: [BillingService],
+  providers: [BillingService, StripeService],
+  exports: [BillingService, StripeService],
 })
 export class BillingModule {}

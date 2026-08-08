@@ -16,6 +16,20 @@ export default () => ({
   stripe: {
     secretKey: process.env.STRIPE_SECRET_KEY,
     webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+    prices: {
+      pro: {
+        monthly: process.env.STRIPE_PRICE_PRO_MONTHLY,
+        yearly: process.env.STRIPE_PRICE_PRO_YEARLY,
+      },
+      business: {
+        monthly: process.env.STRIPE_PRICE_BUSINESS_MONTHLY,
+        yearly: process.env.STRIPE_PRICE_BUSINESS_YEARLY,
+      },
+      enterprise: {
+        monthly: process.env.STRIPE_PRICE_ENTERPRISE_MONTHLY,
+        yearly: process.env.STRIPE_PRICE_ENTERPRISE_YEARLY,
+      },
+    },
   },
   resend: {
     apiKey: process.env.RESEND_API_KEY,
