@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  forwardRef,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import Stripe from 'stripe';
@@ -9,6 +14,8 @@ import {
 } from './schemas/subscription.schema';
 import { Invoice, InvoiceDocument } from './schemas/invoice.schema';
 import { PlanKey, BillingCycle } from './stripe.service';
+import { PropertiesService } from '../properties/properties.service';
+import { TeamService } from '../team/team.service';
 
 @Injectable()
 export class BillingService {
@@ -17,6 +24,9 @@ export class BillingService {
     @InjectModel(Subscription.name)
     private subscriptionModel: Model<SubscriptionDocument>,
     @InjectModel(Invoice.name) private invoiceModel: Model<InvoiceDocument>,
+    @Inject(forwardRef(() => PropertiesService))
+    private propertiesService: PropertiesService,
+    @Inject(forwardRef(() => TeamService)) private teamService: TeamService,
   ) {}
 
   listPlans(): Promise<PlanDocument[]> {
@@ -39,6 +49,27 @@ export class BillingService {
       status: 'inactive',
       billingCycle: 'monthly',
     });
+  }
+
+  async getSubscriptionWithUsage(): Promise<{
+    subscription: SubscriptionDocument;
+    plan: PlanDocument;
+    usage: { units: number; teamMembers: number };
+  }> {
+    const subscription = await this.getOrCreateSubscription();
+    const plan = await this.planModel.findById(subscription.planId);
+    if (!plan) throw new NotFoundException('Active plan not found');
+
+    const [units, teamMembers] = await Promise.all([
+      this.propertiesService.countUnits(),
+      this.teamService.countActiveMembers(),
+    ]);
+
+    return { subscription, plan, usage: { units, teamMembers } };
+  }
+
+  listInvoices(): Promise<InvoiceDocument[]> {
+    return this.invoiceModel.find().sort({ date: -1 }).exec();
   }
 
   async handleStripeEvent(event: Stripe.Event): Promise<void> {

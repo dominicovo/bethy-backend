@@ -6,6 +6,8 @@ import { BillingService } from './billing.service';
 import { Plan } from './schemas/plan.schema';
 import { Subscription } from './schemas/subscription.schema';
 import { Invoice } from './schemas/invoice.schema';
+import { PropertiesService } from '../properties/properties.service';
+import { TeamService } from '../team/team.service';
 
 describe('BillingService', () => {
   let service: BillingService;
@@ -20,6 +22,8 @@ describe('BillingService', () => {
     findOneAndUpdate: jest.fn(),
   };
   const invoiceModel = { find: jest.fn(), findOneAndUpdate: jest.fn() };
+  const propertiesService = { countUnits: jest.fn() };
+  const teamService = { countActiveMembers: jest.fn() };
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
@@ -31,6 +35,8 @@ describe('BillingService', () => {
           useValue: subscriptionModel,
         },
         { provide: getModelToken(Invoice.name), useValue: invoiceModel },
+        { provide: PropertiesService, useValue: propertiesService },
+        { provide: TeamService, useValue: teamService },
       ],
     }).compile();
     service = module.get(BillingService);
@@ -90,6 +96,56 @@ describe('BillingService', () => {
       NotFoundException,
     );
   });
+
+  describe('getSubscriptionWithUsage', () => {
+    it('returns the active subscription, its plan, and computed usage', async () => {
+      subscriptionModel.findOne.mockResolvedValue({
+        _id: 'sub1',
+        planId: 'plan1',
+        status: 'active',
+      });
+      planModel.findById.mockResolvedValue({
+        _id: 'plan1',
+        key: 'pro',
+        unitCap: 10,
+        teamCap: 2,
+      });
+      propertiesService.countUnits.mockResolvedValue(4);
+      teamService.countActiveMembers.mockResolvedValue(1);
+
+      const result = await service.getSubscriptionWithUsage();
+
+      expect(result.plan.key).toBe('pro');
+      expect(result.usage).toEqual({ units: 4, teamMembers: 1 });
+    });
+
+    it('throws NotFoundException if the referenced plan no longer exists', async () => {
+      subscriptionModel.findOne.mockResolvedValue({
+        _id: 'sub1',
+        planId: 'gone',
+        status: 'active',
+      });
+      planModel.findById.mockResolvedValue(null);
+
+      await expect(service.getSubscriptionWithUsage()).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('listInvoices', () => {
+    it('returns invoices sorted by date descending', async () => {
+      const sort = jest.fn().mockReturnValue({
+        exec: jest.fn().mockResolvedValue([{ stripeInvoiceId: 'in_1' }]),
+      });
+      invoiceModel.find.mockReturnValue({ sort });
+
+      const result = await service.listInvoices();
+
+      expect(invoiceModel.find).toHaveBeenCalled();
+      expect(result).toEqual([{ stripeInvoiceId: 'in_1' }]);
+    });
+  });
 });
 
 describe('BillingService.handleStripeEvent', () => {
@@ -105,6 +161,8 @@ describe('BillingService.handleStripeEvent', () => {
     findOneAndUpdate: jest.fn(),
   };
   const invoiceModel = { find: jest.fn(), findOneAndUpdate: jest.fn() };
+  const propertiesService = { countUnits: jest.fn() };
+  const teamService = { countActiveMembers: jest.fn() };
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
@@ -116,6 +174,8 @@ describe('BillingService.handleStripeEvent', () => {
           useValue: subscriptionModel,
         },
         { provide: getModelToken(Invoice.name), useValue: invoiceModel },
+        { provide: PropertiesService, useValue: propertiesService },
+        { provide: TeamService, useValue: teamService },
       ],
     }).compile();
     service = module.get(BillingService);
