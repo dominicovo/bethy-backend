@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Property, PropertySchema } from './schemas/property.schema';
 import { PropertiesService } from './properties.service';
+import { PropertiesController } from './properties.controller';
 
 @Module({
   imports: [
@@ -9,6 +10,7 @@ import { PropertiesService } from './properties.service';
       { name: Property.name, schema: PropertySchema },
     ]),
   ],
+  controllers: [PropertiesController],
   providers: [PropertiesService],
   exports: [PropertiesService],
 })
