@@ -14,6 +14,7 @@ import { PropertiesModule } from './modules/properties/properties.module';
 import { TenantsModule } from './modules/tenants/tenants.module';
 import { TeamModule } from './modules/team/team.module';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module';
+import { BillingModule } from './modules/billing/billing.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 
@@ -35,6 +36,7 @@ import { RolesGuard } from './common/guards/roles.guard';
     TenantsModule,
     TeamModule,
     MaintenanceModule,
+    BillingModule,
   ],
   controllers: [AppController],
   providers: [
