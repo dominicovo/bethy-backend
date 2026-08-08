@@ -12,6 +12,7 @@ import { UploadModule } from './modules/upload/upload.module';
 import { WorkspaceModule } from './modules/workspace/workspace.module';
 import { PropertiesModule } from './modules/properties/properties.module';
 import { TenantsModule } from './modules/tenants/tenants.module';
+import { TeamModule } from './modules/team/team.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 
@@ -31,6 +32,7 @@ import { RolesGuard } from './common/guards/roles.guard';
     WorkspaceModule,
     PropertiesModule,
     TenantsModule,
+    TeamModule,
   ],
   controllers: [AppController],
   providers: [
