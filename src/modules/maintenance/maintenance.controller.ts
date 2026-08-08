@@ -19,6 +19,8 @@ import { MaintenanceService } from './maintenance.service';
 import { CreateMaintenanceRequestDto } from './dto/create-maintenance-request.dto';
 import { UpdateMaintenanceRequestDto } from './dto/update-maintenance-request.dto';
 import { ListMaintenanceQueryDto } from './dto/list-maintenance-query.dto';
+import { MatchTradespersonDto } from './dto/match-tradesperson.dto';
+import { CompleteMaintenanceDto } from './dto/complete-maintenance.dto';
 import { UploadService } from '../upload/upload.service';
 
 @ApiTags('maintenance')
@@ -68,5 +70,38 @@ export class MaintenanceController {
       'maintenance-photos',
     );
     return this.maintenanceService.addPhoto(id, url);
+  }
+
+  @Roles(Role.OWNER, Role.ADMIN, Role.MANAGER)
+  @Post(':id/start-scouting')
+  startScouting(@Param('id') id: string) {
+    return this.maintenanceService.startScouting(id);
+  }
+
+  @Roles(Role.OWNER, Role.ADMIN, Role.MANAGER)
+  @Post(':id/match-tradesperson')
+  matchTradesperson(
+    @Param('id') id: string,
+    @Body() dto: MatchTradespersonDto,
+  ) {
+    return this.maintenanceService.matchTradesperson(id, dto);
+  }
+
+  @Roles(Role.OWNER, Role.ADMIN, Role.MANAGER)
+  @Post(':id/approve')
+  approve(@Param('id') id: string) {
+    return this.maintenanceService.approve(id);
+  }
+
+  @Roles(Role.OWNER, Role.ADMIN, Role.MANAGER)
+  @Post(':id/decline')
+  decline(@Param('id') id: string) {
+    return this.maintenanceService.decline(id);
+  }
+
+  @Roles(Role.OWNER, Role.ADMIN, Role.MANAGER)
+  @Post(':id/complete')
+  complete(@Param('id') id: string, @Body() dto: CompleteMaintenanceDto) {
+    return this.maintenanceService.complete(id, dto);
   }
 }

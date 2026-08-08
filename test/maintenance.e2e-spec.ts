@@ -21,6 +21,10 @@ import {
   MaintenanceCategory,
   MaintenancePriority,
 } from '../src/modules/maintenance/schemas/maintenance-request.schema';
+import {
+  Tradesperson,
+  TradespersonDocument,
+} from '../src/modules/maintenance/schemas/tradesperson.schema';
 import { Role } from '../src/common/enums/role.enum';
 
 describe('Maintenance (e2e)', () => {
@@ -33,6 +37,7 @@ describe('Maintenance (e2e)', () => {
   let propertyId: string;
   let tenantId: string;
   let requestId: string;
+  let tradespersonId: string;
 
   const mailService = {
     sendOtpEmail: jest.fn().mockResolvedValue(undefined),
@@ -150,6 +155,19 @@ describe('Maintenance (e2e)', () => {
       rentDueDay: 1,
     });
     tenantId = tenant._id.toString();
+
+    const tradespersonModel: Model<TradespersonDocument> = moduleRef.get(
+      getModelToken(Tradesperson.name),
+    );
+    const tradesperson = await tradespersonModel.create({
+      name: 'Dave Plumb',
+      specialty: 'Pipe repair',
+      category: MaintenanceCategory.PLUMBING,
+      rating: 4.8,
+      phone: '+44 7700 900001',
+      platform: 'FixNetwork',
+    });
+    tradespersonId = tradesperson._id.toString();
   });
 
   afterAll(async () => {
@@ -230,5 +248,79 @@ describe('Maintenance (e2e)', () => {
       expect.any(Buffer),
       'maintenance-photos',
     );
+  });
+
+  it('rejects an illegal transition straight from REPORTED to approve', async () => {
+    await request(app.getHttpServer())
+      .post(`/maintenance/${requestId}/approve`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(400);
+  });
+
+  it('walks the full legal state machine: SCOUTING -> AWAITING_APPROVAL -> IN_PROGRESS -> COMPLETED', async () => {
+    const scouting = await request(app.getHttpServer())
+      .post(`/maintenance/${requestId}/start-scouting`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(201);
+    expect((scouting.body as { status: string }).status).toBe('SCOUTING');
+
+    const matched = await request(app.getHttpServer())
+      .post(`/maintenance/${requestId}/match-tradesperson`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        tradespersonId,
+        scheduledAt: '2026-08-10T10:00:00.000Z',
+        feeEstimate: 120,
+      })
+      .expect(201);
+    expect((matched.body as { status: string }).status).toBe(
+      'AWAITING_APPROVAL',
+    );
+
+    const declined = await request(app.getHttpServer())
+      .post(`/maintenance/${requestId}/decline`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(201);
+    const declinedBody = declined.body as {
+      status: string;
+      tradespersonId?: string;
+    };
+    expect(declinedBody.status).toBe('SCOUTING');
+    expect(declinedBody.tradespersonId).toBeFalsy();
+
+    await request(app.getHttpServer())
+      .post(`/maintenance/${requestId}/match-tradesperson`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        tradespersonId,
+        scheduledAt: '2026-08-11T10:00:00.000Z',
+        feeEstimate: 130,
+      })
+      .expect(201);
+
+    const approved = await request(app.getHttpServer())
+      .post(`/maintenance/${requestId}/approve`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(201);
+    expect((approved.body as { status: string }).status).toBe('IN_PROGRESS');
+
+    const completed = await request(app.getHttpServer())
+      .post(`/maintenance/${requestId}/complete`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ verificationNote: 'Tenant confirmed the fix' })
+      .expect(201);
+    const completedBody = completed.body as {
+      status: string;
+      timeline: unknown[];
+    };
+    expect(completedBody.status).toBe('COMPLETED');
+    expect(completedBody.timeline.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('rejects any further transition once COMPLETED', async () => {
+    await request(app.getHttpServer())
+      .post(`/maintenance/${requestId}/start-scouting`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(400);
   });
 });
