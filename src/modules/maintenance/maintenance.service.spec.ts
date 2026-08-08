@@ -7,12 +7,14 @@ import {
   MaintenanceCategory,
   MaintenancePriority,
   MaintenanceStatus,
+  TimelineEntry,
 } from './schemas/maintenance-request.schema';
 import { Tradesperson } from './schemas/tradesperson.schema';
 import { Property } from '../properties/schemas/property.schema';
 import { Tenant } from '../tenants/schemas/tenant.schema';
 import { CreateMaintenanceRequestDto } from './dto/create-maintenance-request.dto';
 import { UpdateMaintenanceRequestDto } from './dto/update-maintenance-request.dto';
+import { InvalidStatusTransitionException } from '../../common/exceptions/invalid-status-transition.exception';
 
 describe('MaintenanceService CRUD', () => {
   let service: MaintenanceService;
@@ -193,6 +195,221 @@ describe('MaintenanceService CRUD', () => {
     });
     await expect(service.addPhoto('missing', 'new.jpg')).rejects.toThrow(
       NotFoundException,
+    );
+  });
+});
+
+describe('MaintenanceService state machine', () => {
+  let service: MaintenanceService;
+  const requestModel = {
+    find: jest.fn(),
+    findById: jest.fn(),
+    create: jest.fn(),
+    findByIdAndUpdate: jest.fn(),
+    findByIdAndDelete: jest.fn(),
+  };
+  const tradespersonModel = { findById: jest.fn() };
+  const propertyModel = { findById: jest.fn() };
+  const tenantModel = { findById: jest.fn() };
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      providers: [
+        MaintenanceService,
+        {
+          provide: getModelToken(MaintenanceRequest.name),
+          useValue: requestModel,
+        },
+        {
+          provide: getModelToken(Tradesperson.name),
+          useValue: tradespersonModel,
+        },
+        { provide: getModelToken(Property.name), useValue: propertyModel },
+        { provide: getModelToken(Tenant.name), useValue: tenantModel },
+      ],
+    }).compile();
+    service = module.get(MaintenanceService);
+    jest.clearAllMocks();
+  });
+
+  interface MockMaintenanceDoc {
+    _id: string;
+    status: MaintenanceStatus;
+    timeline: TimelineEntry[];
+    tradespersonId?: string;
+    scheduledAt?: Date;
+    feeEstimate?: number;
+    approvedAt?: Date;
+    completedAt?: Date;
+    verificationNote?: string;
+    save: jest.Mock;
+  }
+
+  function buildRequest(status: MaintenanceStatus): MockMaintenanceDoc {
+    const doc: MockMaintenanceDoc = {
+      _id: 'r1',
+      status,
+      timeline: [],
+      save: jest.fn(),
+    };
+    doc.save.mockImplementation(() => Promise.resolve(doc));
+    return doc;
+  }
+
+  it('allows REPORTED -> SCOUTING and appends a timeline entry', async () => {
+    const doc = buildRequest(MaintenanceStatus.REPORTED);
+    requestModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(doc),
+    });
+
+    const result = await service.startScouting('r1');
+
+    expect(result.status).toBe(MaintenanceStatus.SCOUTING);
+    expect(result.timeline).toHaveLength(1);
+  });
+
+  it('rejects an illegal jump from SCOUTING straight to IN_PROGRESS', async () => {
+    const doc = buildRequest(MaintenanceStatus.SCOUTING);
+    requestModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(doc),
+    });
+
+    await expect(service.approve('r1')).rejects.toThrow(
+      InvalidStatusTransitionException,
+    );
+  });
+
+  it('matches a tradesperson, moving SCOUTING -> AWAITING_APPROVAL', async () => {
+    const doc = buildRequest(MaintenanceStatus.SCOUTING);
+    requestModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(doc),
+    });
+    tradespersonModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ _id: 'tp1', name: 'Dave Plumb' }),
+    });
+
+    const result = await service.matchTradesperson('r1', {
+      tradespersonId: 'tp1',
+      scheduledAt: '2026-08-10T10:00:00.000Z',
+      feeEstimate: 120,
+    });
+
+    expect(result.status).toBe(MaintenanceStatus.AWAITING_APPROVAL);
+    expect(result.tradespersonId).toBe('tp1');
+    expect(result.feeEstimate).toBe(120);
+  });
+
+  it('rejects matchTradesperson when the tradesperson does not exist', async () => {
+    const doc = buildRequest(MaintenanceStatus.SCOUTING);
+    requestModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(doc),
+    });
+    tradespersonModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(null),
+    });
+
+    await expect(
+      service.matchTradesperson('r1', {
+        tradespersonId: 'missing-tp',
+        scheduledAt: '2026-08-10T10:00:00.000Z',
+        feeEstimate: 120,
+      }),
+    ).rejects.toThrow(NotFoundException);
+    expect(doc.save).not.toHaveBeenCalled();
+  });
+
+  it('rejects matchTradesperson while still REPORTED (no scouting has happened yet)', async () => {
+    const doc = buildRequest(MaintenanceStatus.REPORTED);
+    requestModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(doc),
+    });
+
+    await expect(
+      service.matchTradesperson('r1', {
+        tradespersonId: 'tp1',
+        scheduledAt: '2026-08-10T10:00:00.000Z',
+        feeEstimate: 120,
+      }),
+    ).rejects.toThrow(InvalidStatusTransitionException);
+  });
+
+  it('approves AWAITING_APPROVAL -> IN_PROGRESS and stamps approvedAt', async () => {
+    const doc = buildRequest(MaintenanceStatus.AWAITING_APPROVAL);
+    requestModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(doc),
+    });
+
+    const result = await service.approve('r1');
+
+    expect(result.status).toBe(MaintenanceStatus.IN_PROGRESS);
+    expect(result.approvedAt).toBeInstanceOf(Date);
+  });
+
+  it('declines AWAITING_APPROVAL -> SCOUTING and clears the tradesperson match', async () => {
+    const doc = buildRequest(MaintenanceStatus.AWAITING_APPROVAL);
+    doc.tradespersonId = 'tp1';
+    doc.scheduledAt = new Date();
+    doc.feeEstimate = 120;
+    requestModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(doc),
+    });
+
+    const result = await service.decline('r1');
+
+    expect(result.status).toBe(MaintenanceStatus.SCOUTING);
+    expect(result.tradespersonId).toBeUndefined();
+    expect(result.scheduledAt).toBeUndefined();
+    expect(result.feeEstimate).toBeUndefined();
+  });
+
+  it('rejects decline() while still SCOUTING (nothing to decline yet)', async () => {
+    // Guards against a naive "current status allows this target" matrix:
+    // SCOUTING is a legal *target* for startScouting() out of REPORTED/SCOUTING
+    // contexts, but decline() must only ever fire out of AWAITING_APPROVAL.
+    const doc = buildRequest(MaintenanceStatus.SCOUTING);
+    requestModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(doc),
+    });
+
+    await expect(service.decline('r1')).rejects.toThrow(
+      InvalidStatusTransitionException,
+    );
+  });
+
+  it('completes IN_PROGRESS -> COMPLETED with a verification note', async () => {
+    const doc = buildRequest(MaintenanceStatus.IN_PROGRESS);
+    requestModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(doc),
+    });
+
+    const result = await service.complete('r1', {
+      verificationNote: 'Tenant confirmed the fix',
+    });
+
+    expect(result.status).toBe(MaintenanceStatus.COMPLETED);
+    expect(result.completedAt).toBeInstanceOf(Date);
+    expect(result.verificationNote).toBe('Tenant confirmed the fix');
+  });
+
+  it('rejects completing a request that is still REPORTED', async () => {
+    const doc = buildRequest(MaintenanceStatus.REPORTED);
+    requestModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(doc),
+    });
+
+    await expect(
+      service.complete('r1', { verificationNote: 'n/a' }),
+    ).rejects.toThrow(InvalidStatusTransitionException);
+  });
+
+  it('rejects any transition once a request is COMPLETED', async () => {
+    const doc = buildRequest(MaintenanceStatus.COMPLETED);
+    requestModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(doc),
+    });
+
+    await expect(service.startScouting('r1')).rejects.toThrow(
+      InvalidStatusTransitionException,
     );
   });
 });
