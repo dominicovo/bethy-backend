@@ -158,18 +158,20 @@ describe('TenantsService', () => {
   });
 
   it('re-validates property and unit when update changes unitId', async () => {
+    // Simulates the *unpopulated* document that update() reads its fallback
+    // ids from: propertyId is a real ObjectId-like ref, not a hydrated
+    // Property document (whose .toString() would NOT return the id).
+    const propertyObjectId = new Types.ObjectId();
     mockTenantModel.findById.mockReturnValue({
-      populate: jest.fn().mockReturnValue({
-        exec: jest.fn().mockResolvedValue({
-          _id: 't1',
-          propertyId: { toString: () => 'prop1' },
-          unitId: { toString: () => unitId.toString() },
-        }),
+      exec: jest.fn().mockResolvedValue({
+        _id: 't1',
+        propertyId: propertyObjectId,
+        unitId,
       }),
     });
     mockPropertyModel.findById.mockReturnValue({
       exec: jest.fn().mockResolvedValue({
-        _id: 'prop1',
+        _id: propertyObjectId.toString(),
         units: {
           id: (id: string) =>
             id === unitId.toString() ? { _id: unitId } : null,
@@ -183,17 +185,91 @@ describe('TenantsService', () => {
     const dto: UpdateTenantDto = { unitId: unitId.toString() };
     await service.update('t1', dto);
 
-    expect(mockPropertyModel.findById).toHaveBeenCalledWith('prop1');
+    expect(mockPropertyModel.findById).toHaveBeenCalledWith(
+      propertyObjectId.toString(),
+    );
+  });
+
+  it('re-validates property and unit when only unitId changes and propertyId does not', async () => {
+    // Regression test: current.propertyId must resolve to the real id even
+    // though it is never explicitly supplied in the update dto. Before the
+    // fix, this path fetched the tenant via findById() (which populates
+    // propertyId into a full Property document), and calling .toString() on
+    // that document does not return its id, causing a CastError downstream.
+    const propertyObjectId = new Types.ObjectId();
+    const newUnitId = new Types.ObjectId();
+    mockTenantModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        _id: 't1',
+        propertyId: propertyObjectId,
+        unitId,
+      }),
+    });
+    mockPropertyModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        _id: propertyObjectId.toString(),
+        units: {
+          id: (id: string) =>
+            id === newUnitId.toString() ? { _id: newUnitId } : null,
+        },
+      }),
+    });
+    mockTenantModel.findByIdAndUpdate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        _id: 't1',
+        unitId: newUnitId,
+        propertyId: propertyObjectId,
+      }),
+    });
+
+    const dto: UpdateTenantDto = { unitId: newUnitId.toString() };
+    await service.update('t1', dto);
+
+    expect(mockPropertyModel.findById).toHaveBeenCalledWith(
+      propertyObjectId.toString(),
+    );
+  });
+
+  it('re-validates property and unit when only propertyId changes and unitId does not', async () => {
+    const oldPropertyId = new Types.ObjectId();
+    const newPropertyId = new Types.ObjectId();
+    mockTenantModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        _id: 't1',
+        propertyId: oldPropertyId,
+        unitId,
+      }),
+    });
+    mockPropertyModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        _id: newPropertyId.toString(),
+        units: {
+          id: (id: string) =>
+            id === unitId.toString() ? { _id: unitId } : null,
+        },
+      }),
+    });
+    mockTenantModel.findByIdAndUpdate.mockReturnValue({
+      exec: jest
+        .fn()
+        .mockResolvedValue({ _id: 't1', unitId, propertyId: newPropertyId }),
+    });
+
+    const dto: UpdateTenantDto = { propertyId: newPropertyId.toString() };
+    await service.update('t1', dto);
+
+    expect(mockPropertyModel.findById).toHaveBeenCalledWith(
+      newPropertyId.toString(),
+    );
   });
 
   it('throws NotFoundException from update when the new unit does not exist on the property', async () => {
+    const propertyObjectId = new Types.ObjectId();
     mockTenantModel.findById.mockReturnValue({
-      populate: jest.fn().mockReturnValue({
-        exec: jest.fn().mockResolvedValue({
-          _id: 't1',
-          propertyId: { toString: () => 'prop1' },
-          unitId: { toString: () => unitId.toString() },
-        }),
+      exec: jest.fn().mockResolvedValue({
+        _id: 't1',
+        propertyId: propertyObjectId,
+        unitId,
       }),
     });
     mockPropertyModel.findById.mockReturnValue({
@@ -204,6 +280,16 @@ describe('TenantsService', () => {
 
     await expect(
       service.update('t1', { unitId: new Types.ObjectId().toString() }),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('throws NotFoundException from update when the tenant to re-validate does not exist', async () => {
+    mockTenantModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(null),
+    });
+
+    await expect(
+      service.update('missing-id', { unitId: new Types.ObjectId().toString() }),
     ).rejects.toThrow(NotFoundException);
   });
 

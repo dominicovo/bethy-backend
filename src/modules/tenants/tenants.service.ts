@@ -62,7 +62,13 @@ export class TenantsService {
 
   async update(id: string, dto: UpdateTenantDto): Promise<TenantDocument> {
     if (dto.propertyId || dto.unitId) {
-      const current = await this.findById(id);
+      // Deliberately unpopulated: findById() populates propertyId into a full
+      // Property document, whose .toString() does not yield the id (it
+      // delegates to Document#inspect()). Reading the raw ref here keeps
+      // propertyId/unitId as real ObjectIds so .toString() works correctly
+      // when only one of the two is being changed.
+      const current = await this.tenantModel.findById(id).exec();
+      if (!current) throw new NotFoundException(`Tenant ${id} not found`);
       const propertyId = dto.propertyId ?? current.propertyId.toString();
       const unitId = dto.unitId ?? current.unitId.toString();
       await this.assertPropertyAndUnitExist(propertyId, unitId);
