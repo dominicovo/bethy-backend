@@ -31,6 +31,11 @@ export class PropertiesController {
     return this.propertiesService.findById(id);
   }
 
+  @Get(':id/tenants')
+  findTenants(@Param('id') id: string) {
+    return this.propertiesService.findTenantsForProperty(id);
+  }
+
   @Roles(Role.MANAGER, Role.ADMIN, Role.OWNER)
   @Post()
   create(@Body() dto: CreatePropertyDto) {

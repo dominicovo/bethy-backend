@@ -2,8 +2,10 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Property, PropertyDocument } from './schemas/property.schema';
+import { Tenant, TenantDocument } from '../tenants/schemas/tenant.schema';
 import { CreatePropertyDto } from './dto/create-property.dto';
 import { UpdatePropertyDto } from './dto/update-property.dto';
+import { PropertyHasTenantsException } from '../../common/exceptions/property-has-tenants.exception';
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -13,6 +15,7 @@ function escapeRegExp(value: string): string {
 export class PropertiesService {
   constructor(
     @InjectModel(Property.name) private propertyModel: Model<PropertyDocument>,
+    @InjectModel(Tenant.name) private tenantModel: Model<TenantDocument>,
   ) {}
 
   findAll(search?: string): Promise<PropertyDocument[]> {
@@ -45,8 +48,27 @@ export class PropertiesService {
     return updated;
   }
 
+  async findTenantsForProperty(id: string): Promise<TenantDocument[]> {
+    await this.findById(id);
+    return this.tenantModel.find({ propertyId: id }).exec();
+  }
+
   async remove(id: string): Promise<void> {
-    const deleted = await this.propertyModel.findByIdAndDelete(id).exec();
-    if (!deleted) throw new NotFoundException(`Property ${id} not found`);
+    await this.findById(id);
+    const tenantCount = await this.tenantModel
+      .countDocuments({ propertyId: id })
+      .exec();
+    if (tenantCount > 0) throw new PropertyHasTenantsException(id);
+    await this.propertyModel.findByIdAndDelete(id).exec();
+  }
+
+  async countUnits(): Promise<number> {
+    const result: Array<{ total: number }> = await this.propertyModel.aggregate(
+      [
+        { $project: { unitCount: { $size: { $ifNull: ['$units', []] } } } },
+        { $group: { _id: null, total: { $sum: '$unitCount' } } },
+      ],
+    );
+    return result[0]?.total ?? 0;
   }
 }

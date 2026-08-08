@@ -193,4 +193,65 @@ describe('Properties (e2e)', () => {
       ),
     ).toBe(true);
   });
+
+  it('lists tenants linked to a property via GET /properties/:id/tenants, and blocks deletion while linked', async () => {
+    const propertyRes = await request(app.getHttpServer())
+      .post('/properties')
+      .set('Authorization', `Bearer ${managerAccessToken}`)
+      .send({
+        name: 'Rose Cottage 2',
+        address: 'Rose Lane',
+        city: 'Bath',
+        status: 'Leasing',
+        houseType: 'Bungalow',
+        propertyType: 'Residential',
+        occupancyType: 'Multi-unit',
+        units: [{ label: 'Unit A', rentAmount: 900, status: 'AVAILABLE' }],
+      })
+      .expect(201);
+    const propertyBody = propertyRes.body as {
+      _id: string;
+      units: Array<{ _id: string }>;
+    };
+    const linkedPropertyId = propertyBody._id;
+    const linkedUnitId = propertyBody.units[0]._id;
+
+    await request(app.getHttpServer())
+      .post('/tenants')
+      .set('Authorization', `Bearer ${managerAccessToken}`)
+      .send({
+        name: 'Irene Adler',
+        email: 'irene@bethy.app',
+        phone: '0711111111',
+        propertyId: linkedPropertyId,
+        unitId: linkedUnitId,
+        status: 'Current',
+        rentAmount: 900,
+        rentBillingPeriod: 'MONTHLY',
+        rentDueDay: 5,
+      })
+      .expect(201);
+
+    const tenantsRes = await request(app.getHttpServer())
+      .get(`/properties/${linkedPropertyId}/tenants`)
+      .set('Authorization', `Bearer ${memberAccessToken}`)
+      .expect(200);
+
+    expect(tenantsRes.body).toHaveLength(1);
+    expect((tenantsRes.body as Array<{ name: string }>)[0].name).toBe(
+      'Irene Adler',
+    );
+
+    const deleteRes = await request(app.getHttpServer())
+      .delete(`/properties/${linkedPropertyId}`)
+      .set('Authorization', `Bearer ${managerAccessToken}`)
+      .expect(409);
+
+    const deleteBody = deleteRes.body as {
+      statusCode: number;
+      error: string;
+    };
+    expect(deleteBody.statusCode).toBe(409);
+    expect(deleteBody.error).toBe('Conflict');
+  });
 });
