@@ -402,6 +402,39 @@ describe('MaintenanceService state machine', () => {
     ).rejects.toThrow(InvalidStatusTransitionException);
   });
 
+  it('rejects decline() on a REPORTED request (never scouted or matched)', async () => {
+    // This is the exact case the assertStatus redesign is justified by: under
+    // the brief's original shared LEGAL_TRANSITIONS[current]->[targets] matrix,
+    // LEGAL_TRANSITIONS[REPORTED] includes SCOUTING (via startScouting), so a
+    // naive "is target in current's legal list" check would have incorrectly
+    // let decline() fire here too. assertStatus requires the exact expected
+    // predecessor (AWAITING_APPROVAL) and must reject this.
+    const doc = buildRequest(MaintenanceStatus.REPORTED);
+    requestModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(doc),
+    });
+
+    await expect(service.decline('r1')).rejects.toThrow(
+      InvalidStatusTransitionException,
+    );
+  });
+
+  it('rejects startScouting() on an AWAITING_APPROVAL request (already matched)', async () => {
+    // Symmetric case: under the brief's original matrix,
+    // LEGAL_TRANSITIONS[AWAITING_APPROVAL] includes SCOUTING (via decline),
+    // which is also startScouting()'s hardcoded target. A naive matrix check
+    // would have incorrectly let startScouting() fire here too. assertStatus
+    // requires the exact expected predecessor (REPORTED) and must reject this.
+    const doc = buildRequest(MaintenanceStatus.AWAITING_APPROVAL);
+    requestModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(doc),
+    });
+
+    await expect(service.startScouting('r1')).rejects.toThrow(
+      InvalidStatusTransitionException,
+    );
+  });
+
   it('rejects any transition once a request is COMPLETED', async () => {
     const doc = buildRequest(MaintenanceStatus.COMPLETED);
     requestModel.findById.mockReturnValue({
