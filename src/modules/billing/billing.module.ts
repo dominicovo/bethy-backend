@@ -8,6 +8,7 @@ import {
 import { Invoice, InvoiceSchema } from './schemas/invoice.schema';
 import { BillingService } from './billing.service';
 import { StripeService } from './stripe.service';
+import { BillingController } from './billing.controller';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { StripeService } from './stripe.service';
     ]),
   ],
   providers: [BillingService, StripeService],
+  controllers: [BillingController],
   exports: [BillingService, StripeService],
 })
 export class BillingModule {}
