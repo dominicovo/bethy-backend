@@ -88,6 +88,40 @@ export class MessagesService {
     return message;
   }
 
+  async toggleStar(
+    id: string,
+    currentUserId: string,
+  ): Promise<MessageDocument> {
+    const message = await this.assertParticipant(id, currentUserId);
+    message.starred = !message.starred;
+    return message.save();
+  }
+
+  async archive(id: string, currentUserId: string): Promise<MessageDocument> {
+    const message = await this.assertParticipant(id, currentUserId);
+    message.folder = 'archive';
+    return message.save();
+  }
+
+  async moveToTrash(
+    id: string,
+    currentUserId: string,
+  ): Promise<MessageDocument> {
+    const message = await this.assertParticipant(id, currentUserId);
+    message.folder = 'trash';
+    return message.save();
+  }
+
+  async addAttachment(
+    id: string,
+    currentUserId: string,
+    url: string,
+  ): Promise<MessageDocument> {
+    const message = await this.assertParticipant(id, currentUserId);
+    message.attachments.push(url);
+    return message.save();
+  }
+
   protected async assertParticipant(
     id: string,
     currentUserId: string,

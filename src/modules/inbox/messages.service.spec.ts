@@ -3,6 +3,7 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import { MessagesService } from './messages.service';
 import { Message } from './schemas/message.schema';
+import type { MessageFolder } from './schemas/message.schema';
 import { CreateMessageDto } from './dto/create-message.dto';
 
 describe('MessagesService', () => {
@@ -198,6 +199,95 @@ describe('MessagesService', () => {
 
       await expect(service.findOne('m1', 'user-1')).rejects.toThrow(
         ForbiddenException,
+      );
+    });
+  });
+
+  describe('toggleStar / archive / moveToTrash / addAttachment', () => {
+    // Same convention as findOne's mocks above: a loosely-shaped fake
+    // document rather than a full Model<> mock, since the chained
+    // findById().exec() builder has no simple typed mock shape. `folder` is
+    // still pinned to the real MessageFolder union and `save`'s `this` to
+    // FakeMessage rather than `any`, since those types already exist.
+    interface FakeMessage {
+      fromUserId: string;
+      toUserId: string;
+      starred: boolean;
+      folder: MessageFolder;
+      attachments: string[];
+      save: jest.Mock;
+    }
+
+    const buildMessage = (): FakeMessage => ({
+      fromUserId: 'user-1',
+      toUserId: 'user-2',
+      starred: false,
+      folder: 'sent',
+      attachments: [],
+      save: jest.fn().mockImplementation(function (this: FakeMessage) {
+        return this;
+      }),
+    });
+
+    it('toggles starred on the participant-owned copy', async () => {
+      const message = buildMessage();
+      mockModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(message),
+      });
+
+      const result = await service.toggleStar('m1', 'user-1');
+
+      expect(result.starred).toBe(true);
+      expect(message.save).toHaveBeenCalled();
+    });
+
+    it('moves a message to the archive folder', async () => {
+      const message = buildMessage();
+      mockModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(message),
+      });
+
+      const result = await service.archive('m1', 'user-1');
+
+      expect(result.folder).toBe('archive');
+    });
+
+    it('soft-deletes a message to the trash folder', async () => {
+      const message = buildMessage();
+      mockModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(message),
+      });
+
+      const result = await service.moveToTrash('m1', 'user-1');
+
+      expect(result.folder).toBe('trash');
+    });
+
+    it('appends an uploaded attachment URL', async () => {
+      const message = buildMessage();
+      mockModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(message),
+      });
+
+      const result = await service.addAttachment(
+        'm1',
+        'user-1',
+        'https://res.cloudinary.com/x/file.pdf',
+      );
+
+      expect(result.attachments).toContain(
+        'https://res.cloudinary.com/x/file.pdf',
+      );
+    });
+
+    it('denies a non-participant from acting on the message', async () => {
+      const message = buildMessage();
+      mockModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(message),
+      });
+
+      await expect(service.toggleStar('m1', 'user-3')).rejects.toThrow(
+        'Not a participant in this message',
       );
     });
   });
