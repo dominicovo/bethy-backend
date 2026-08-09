@@ -145,4 +145,57 @@ describe('CalendarModule (e2e)', () => {
       .set('Authorization', `Bearer ${memberToken}`)
       .expect(404);
   });
+
+  it('filters events by from/to query params', async () => {
+    await request(app.getHttpServer())
+      .post('/calendar-events')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({
+        title: 'August viewing',
+        date: '2026-08-10T10:00:00.000Z',
+        startTime: '10:00',
+        endTime: '10:30',
+        type: 'Viewing',
+        location: 'Flat A',
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/calendar-events')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({
+        title: 'October viewing',
+        date: '2026-10-10T10:00:00.000Z',
+        startTime: '10:00',
+        endTime: '10:30',
+        type: 'Viewing',
+        location: 'Flat B',
+      })
+      .expect(201);
+
+    const res = await request(app.getHttpServer())
+      .get('/calendar-events')
+      .query({
+        from: '2026-09-01T00:00:00.000Z',
+        to: '2026-09-30T23:59:59.000Z',
+      })
+      .set('Authorization', `Bearer ${memberToken}`)
+      .expect(200);
+
+    expect(res.body).toHaveLength(0);
+
+    const augustRes = await request(app.getHttpServer())
+      .get('/calendar-events')
+      .query({
+        from: '2026-08-01T00:00:00.000Z',
+        to: '2026-08-31T23:59:59.000Z',
+      })
+      .set('Authorization', `Bearer ${memberToken}`)
+      .expect(200);
+
+    expect(augustRes.body).toHaveLength(1);
+    expect((augustRes.body as Array<{ title: string }>)[0].title).toBe(
+      'August viewing',
+    );
+  });
 });

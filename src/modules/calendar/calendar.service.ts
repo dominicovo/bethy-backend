@@ -21,6 +21,20 @@ export class CalendarService {
     return this.calendarEventModel.find(filter).sort({ date: 1 }).exec();
   }
 
+  findAllInRange(range: {
+    from?: string;
+    to?: string;
+  }): Promise<CalendarEventDocument[]> {
+    const filter: QueryFilter<CalendarEventDocument> = {};
+    if (range.from || range.to) {
+      const date: { $gte?: Date; $lte?: Date } = {};
+      if (range.from) date.$gte = new Date(range.from);
+      if (range.to) date.$lte = new Date(range.to);
+      filter.date = date;
+    }
+    return this.findAll(filter);
+  }
+
   async findById(id: string): Promise<CalendarEventDocument> {
     const event = await this.calendarEventModel.findById(id).exec();
     if (!event) throw new NotFoundException('Calendar event not found');

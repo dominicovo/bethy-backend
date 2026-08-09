@@ -100,3 +100,81 @@ describe('CalendarService', () => {
     );
   });
 });
+
+describe('CalendarService date-range filtering', () => {
+  let service: CalendarService;
+  const mockModel = {
+    find: jest.fn(),
+    findById: jest.fn(),
+    create: jest.fn(),
+    findByIdAndUpdate: jest.fn(),
+    findByIdAndDelete: jest.fn(),
+  };
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      providers: [
+        CalendarService,
+        { provide: getModelToken(CalendarEvent.name), useValue: mockModel },
+      ],
+    }).compile();
+    service = module.get(CalendarService);
+    jest.clearAllMocks();
+  });
+
+  it('builds a $gte/$lte range query when both from and to are given', async () => {
+    const sort = jest
+      .fn()
+      .mockReturnValue({ exec: jest.fn().mockResolvedValue([]) });
+    mockModel.find.mockReturnValue({ sort });
+
+    await service.findAllInRange({
+      from: '2026-09-01T00:00:00.000Z',
+      to: '2026-09-30T23:59:59.000Z',
+    });
+
+    expect(mockModel.find).toHaveBeenCalledWith({
+      date: {
+        $gte: new Date('2026-09-01T00:00:00.000Z'),
+        $lte: new Date('2026-09-30T23:59:59.000Z'),
+      },
+    });
+  });
+
+  it('builds a $gte-only query when only from is given', async () => {
+    const sort = jest
+      .fn()
+      .mockReturnValue({ exec: jest.fn().mockResolvedValue([]) });
+    mockModel.find.mockReturnValue({ sort });
+
+    await service.findAllInRange({ from: '2026-09-01T00:00:00.000Z' });
+
+    expect(mockModel.find).toHaveBeenCalledWith({
+      date: { $gte: new Date('2026-09-01T00:00:00.000Z') },
+    });
+  });
+
+  it('builds a $lte-only query when only to is given', async () => {
+    const sort = jest
+      .fn()
+      .mockReturnValue({ exec: jest.fn().mockResolvedValue([]) });
+    mockModel.find.mockReturnValue({ sort });
+
+    await service.findAllInRange({ to: '2026-09-30T23:59:59.000Z' });
+
+    expect(mockModel.find).toHaveBeenCalledWith({
+      date: { $lte: new Date('2026-09-30T23:59:59.000Z') },
+    });
+  });
+
+  it('queries everything when neither from nor to is given', async () => {
+    const sort = jest
+      .fn()
+      .mockReturnValue({ exec: jest.fn().mockResolvedValue([]) });
+    mockModel.find.mockReturnValue({ sort });
+
+    await service.findAllInRange({});
+
+    expect(mockModel.find).toHaveBeenCalledWith({});
+  });
+});

@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -13,6 +14,7 @@ import { Role } from '../../common/enums/role.enum';
 import { CalendarService } from './calendar.service';
 import { CreateCalendarEventDto } from './dto/create-calendar-event.dto';
 import { UpdateCalendarEventDto } from './dto/update-calendar-event.dto';
+import { ListCalendarEventsDto } from './dto/list-calendar-events.dto';
 
 @ApiTags('calendar')
 @ApiBearerAuth()
@@ -21,8 +23,8 @@ export class CalendarController {
   constructor(private calendarService: CalendarService) {}
 
   @Get()
-  findAll() {
-    return this.calendarService.findAll();
+  findAll(@Query() query: ListCalendarEventsDto) {
+    return this.calendarService.findAllInRange(query);
   }
 
   @Get(':id')
