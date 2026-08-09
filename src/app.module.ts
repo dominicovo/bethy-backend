@@ -20,6 +20,7 @@ import { CalendarModule } from './modules/calendar/calendar.module';
 import { MeetingModule } from './modules/meeting/meeting.module';
 import { InboxModule } from './modules/inbox/inbox.module';
 import { ReportsModule } from './modules/reports/reports.module';
+import { AiAssistantModule } from './modules/ai-assistant/ai-assistant.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 
@@ -47,6 +48,7 @@ import { RolesGuard } from './common/guards/roles.guard';
     MeetingModule,
     InboxModule,
     ReportsModule,
+    AiAssistantModule,
   ],
   controllers: [AppController],
   providers: [
