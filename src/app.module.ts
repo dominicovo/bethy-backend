@@ -16,6 +16,7 @@ import { TeamModule } from './modules/team/team.module';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { ProjectTaskModule } from './modules/project-task/project-task.module';
+import { CalendarModule } from './modules/calendar/calendar.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 
@@ -39,6 +40,7 @@ import { RolesGuard } from './common/guards/roles.guard';
     MaintenanceModule,
     BillingModule,
     ProjectTaskModule,
+    CalendarModule,
   ],
   controllers: [AppController],
   providers: [
