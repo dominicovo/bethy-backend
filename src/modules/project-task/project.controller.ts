@@ -8,12 +8,16 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { ProjectService } from './project.service';
 import { TaskService } from './task.service';
+import { ProjectCommentService } from './project-comment.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { UpdateTaskDto } from './dto/update-task.dto';
+import { CreateCommentDto } from './dto/create-comment.dto';
 
 @ApiTags('projects')
 @ApiBearerAuth()
@@ -22,6 +26,7 @@ export class ProjectController {
   constructor(
     private projectService: ProjectService,
     private taskService: TaskService,
+    private commentService: ProjectCommentService,
   ) {}
 
   @Get()
@@ -72,5 +77,20 @@ export class ProjectController {
   @Delete(':id/tasks/:taskId')
   removeTask(@Param('id') id: string, @Param('taskId') taskId: string) {
     return this.taskService.remove(id, taskId);
+  }
+
+  @Get(':id/comments')
+  findComments(@Param('id') id: string) {
+    return this.commentService.findAllForProject(id);
+  }
+
+  @Post(':id/comments')
+  async addComment(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateCommentDto,
+  ) {
+    await this.projectService.findById(id);
+    return this.commentService.create(id, user.userId, dto);
   }
 }

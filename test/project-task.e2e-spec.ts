@@ -221,4 +221,69 @@ describe('ProjectTaskModule (e2e)', () => {
       .set('Authorization', `Bearer ${memberToken}`)
       .expect(404);
   });
+
+  it('adds and lists comments nested under a project, authored by the caller', async () => {
+    const projectRes = await request(app.getHttpServer())
+      .post('/projects')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({
+        name: 'Bethy Data',
+        category: 'Data',
+        description: 'Warehouse',
+        priority: 'Low',
+        dueDate: '2026-11-01T00:00:00.000Z',
+      })
+      .expect(201);
+    const nestedProjectId = (projectRes.body as { _id: string })._id;
+
+    const commentRes = await request(app.getHttpServer())
+      .post(`/projects/${nestedProjectId}/comments`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ text: 'Kicking this off' })
+      .expect(201);
+    const commentBody = commentRes.body as {
+      text: string;
+      authorId: string;
+    };
+    expect(commentBody.text).toBe('Kicking this off');
+    expect(commentBody.authorId).toBeDefined();
+
+    const listRes = await request(app.getHttpServer())
+      .get(`/projects/${nestedProjectId}/comments`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .expect(200);
+    expect(listRes.body).toHaveLength(1);
+    expect((listRes.body as { text: string }[])[0].text).toBe(
+      'Kicking this off',
+    );
+  });
+
+  it('404s when adding a comment under a non-existent project', async () => {
+    await request(app.getHttpServer())
+      .post('/projects/64b7f9f9f9f9f9f9f9f9f9f9/comments')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ text: 'Should not be created' })
+      .expect(404);
+  });
+
+  it('rejects a client-supplied authorId on comment creation', async () => {
+    const projectRes = await request(app.getHttpServer())
+      .post('/projects')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({
+        name: 'Bethy Security',
+        category: 'Backend',
+        description: 'Hardening',
+        priority: 'Low',
+        dueDate: '2026-11-01T00:00:00.000Z',
+      })
+      .expect(201);
+    const nestedProjectId = (projectRes.body as { _id: string })._id;
+
+    await request(app.getHttpServer())
+      .post(`/projects/${nestedProjectId}/comments`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ text: 'Nice try', authorId: '64b7f9f9f9f9f9f9f9f9f9f9' })
+      .expect(400);
+  });
 });
