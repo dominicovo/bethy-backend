@@ -4,6 +4,7 @@ import { ExportJob, ExportJobSchema } from './schemas/export-job.schema';
 import { Task, TaskSchema } from '../project-task/schemas/task.schema';
 import { Invoice, InvoiceSchema } from '../billing/schemas/invoice.schema';
 import { ReportsService } from './reports.service';
+import { ExportService } from './export.service';
 
 @Module({
   imports: [
@@ -13,7 +14,7 @@ import { ReportsService } from './reports.service';
       { name: Invoice.name, schema: InvoiceSchema },
     ]),
   ],
-  providers: [ReportsService],
-  exports: [ReportsService],
+  providers: [ReportsService, ExportService],
+  exports: [ReportsService, ExportService],
 })
 export class ReportsModule {}
