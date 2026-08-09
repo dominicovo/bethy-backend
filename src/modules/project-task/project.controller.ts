@@ -9,14 +9,20 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ProjectService } from './project.service';
+import { TaskService } from './task.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
+import { CreateTaskDto } from './dto/create-task.dto';
+import { UpdateTaskDto } from './dto/update-task.dto';
 
 @ApiTags('projects')
 @ApiBearerAuth()
 @Controller('projects')
 export class ProjectController {
-  constructor(private projectService: ProjectService) {}
+  constructor(
+    private projectService: ProjectService,
+    private taskService: TaskService,
+  ) {}
 
   @Get()
   findAll() {
@@ -41,5 +47,30 @@ export class ProjectController {
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.projectService.remove(id);
+  }
+
+  @Get(':id/tasks')
+  findTasks(@Param('id') id: string) {
+    return this.taskService.findAllForProject(id);
+  }
+
+  @Post(':id/tasks')
+  async addTask(@Param('id') id: string, @Body() dto: CreateTaskDto) {
+    await this.projectService.findById(id);
+    return this.taskService.create(id, dto);
+  }
+
+  @Patch(':id/tasks/:taskId')
+  updateTask(
+    @Param('id') id: string,
+    @Param('taskId') taskId: string,
+    @Body() dto: UpdateTaskDto,
+  ) {
+    return this.taskService.update(id, taskId, dto);
+  }
+
+  @Delete(':id/tasks/:taskId')
+  removeTask(@Param('id') id: string, @Param('taskId') taskId: string) {
+    return this.taskService.remove(id, taskId);
   }
 }

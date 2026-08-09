@@ -118,4 +118,107 @@ describe('ProjectTaskModule (e2e)', () => {
       .set('Authorization', `Bearer ${memberToken}`)
       .expect(404);
   });
+
+  it('manages tasks nested under a project', async () => {
+    const projectRes = await request(app.getHttpServer())
+      .post('/projects')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({
+        name: 'Bethy Mobile',
+        category: 'Product',
+        description: 'App v2',
+        priority: 'Medium',
+        dueDate: '2026-10-01T00:00:00.000Z',
+      })
+      .expect(201);
+    const nestedProjectId = (projectRes.body as { _id: string })._id;
+
+    const taskRes = await request(app.getHttpServer())
+      .post(`/projects/${nestedProjectId}/tasks`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ text: 'Draft onboarding flow' })
+      .expect(201);
+    const taskBody = taskRes.body as { _id: string; done: boolean };
+    expect(taskBody.done).toBe(false);
+    const taskId = taskBody._id;
+
+    const listRes = await request(app.getHttpServer())
+      .get(`/projects/${nestedProjectId}/tasks`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .expect(200);
+    expect(listRes.body).toHaveLength(1);
+
+    const toggleRes = await request(app.getHttpServer())
+      .patch(`/projects/${nestedProjectId}/tasks/${taskId}`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ done: true })
+      .expect(200);
+    const toggleBody = toggleRes.body as { done: boolean };
+    expect(toggleBody.done).toBe(true);
+
+    await request(app.getHttpServer())
+      .delete(`/projects/${nestedProjectId}/tasks/${taskId}`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .patch(`/projects/${nestedProjectId}/tasks/${taskId}`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ done: true })
+      .expect(404);
+  });
+
+  it('404s when adding a task under a non-existent project', async () => {
+    await request(app.getHttpServer())
+      .post('/projects/64b7f9f9f9f9f9f9f9f9f9f9/tasks')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ text: 'Should not be created' })
+      .expect(404);
+  });
+
+  it("404s when mutating a task through a different project's URL", async () => {
+    const projectARes = await request(app.getHttpServer())
+      .post('/projects')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({
+        name: 'Project A',
+        category: 'Web',
+        description: 'First project',
+        priority: 'Low',
+        dueDate: '2026-11-01T00:00:00.000Z',
+      })
+      .expect(201);
+    const projectAId = (projectARes.body as { _id: string })._id;
+
+    const projectBRes = await request(app.getHttpServer())
+      .post('/projects')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({
+        name: 'Project B',
+        category: 'Web',
+        description: 'Second project',
+        priority: 'Low',
+        dueDate: '2026-11-01T00:00:00.000Z',
+      })
+      .expect(201);
+    const projectBId = (projectBRes.body as { _id: string })._id;
+
+    const taskRes = await request(app.getHttpServer())
+      .post(`/projects/${projectAId}/tasks`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ text: 'Belongs to project A' })
+      .expect(201);
+    const taskId = (taskRes.body as { _id: string })._id;
+
+    await request(app.getHttpServer())
+      .patch(`/projects/${projectBId}/tasks/${taskId}`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ done: true })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .delete(`/projects/${projectBId}/tasks/${taskId}`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .expect(404);
+  });
 });
