@@ -13,6 +13,8 @@ import { UsersService } from '../users/users.service';
 import { MailService } from '../mail/mail.service';
 import { AuthService } from '../auth/auth.service';
 import { Role } from '../../common/enums/role.enum';
+import { BillingLimitsService } from '../billing/billing-limits.service';
+import { PlanLimitExceededException } from '../../common/exceptions/plan-limit-exceeded.exception';
 
 describe('TeamInvitesService', () => {
   let service: TeamInvitesService;
@@ -24,6 +26,7 @@ describe('TeamInvitesService', () => {
   const configService = {
     get: jest.fn().mockReturnValue('http://localhost:3000'),
   };
+  const billingLimitsService = { checkTeamCap: jest.fn() };
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
@@ -35,10 +38,12 @@ describe('TeamInvitesService', () => {
         { provide: MailService, useValue: mailService },
         { provide: AuthService, useValue: authService },
         { provide: ConfigService, useValue: configService },
+        { provide: BillingLimitsService, useValue: billingLimitsService },
       ],
     }).compile();
     service = module.get(TeamInvitesService);
     jest.clearAllMocks();
+    billingLimitsService.checkTeamCap.mockResolvedValue(undefined);
   });
 
   describe('createInvite', () => {
@@ -72,6 +77,20 @@ describe('TeamInvitesService', () => {
         'x@bethy.app',
         expect.stringContaining('token='),
       );
+    });
+
+    it('enforces the team cap before creating the invite', async () => {
+      usersService.findByEmail.mockResolvedValue(null);
+      billingLimitsService.checkTeamCap.mockRejectedValue(
+        new PlanLimitExceededException('Team cap exceeded'),
+      );
+
+      await expect(
+        service.createInvite({ email: 'x@bethy.app', role: Role.MEMBER }),
+      ).rejects.toThrow(PlanLimitExceededException);
+
+      expect(billingLimitsService.checkTeamCap).toHaveBeenCalledWith(1);
+      expect(inviteModel.create).not.toHaveBeenCalled();
     });
   });
 

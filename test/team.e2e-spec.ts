@@ -15,12 +15,14 @@ import {
   TeamMemberStatus,
 } from '../src/modules/team/schemas/team-member.schema';
 import { Role } from '../src/common/enums/role.enum';
+import { Plan, PlanDocument } from '../src/modules/billing/schemas/plan.schema';
 
 describe('Team (e2e)', () => {
   let app: INestApplication<App>;
   let mongod: MongoMemoryServer;
   let userModel: Model<UserDocument>;
   let teamMemberModel: Model<TeamMemberDocument>;
+  let planModel: Model<PlanDocument>;
   let adminToken: string;
   let memberToken: string;
   let teamMemberId: string;
@@ -94,6 +96,7 @@ describe('Team (e2e)', () => {
 
     userModel = moduleRef.get(getModelToken(User.name));
     teamMemberModel = moduleRef.get(getModelToken(TeamMember.name));
+    planModel = moduleRef.get(getModelToken(Plan.name));
 
     adminToken = await registerAndLogin(
       'Admin User',
@@ -211,6 +214,41 @@ describe('Team (e2e)', () => {
         userId: createdUser!._id,
       });
       expect(createdMember?.role).toBe(Role.MEMBER);
+    });
+
+    it('rejects invite creation that would exceed the plan team cap with a 409', async () => {
+      // No Subscription document is ever created in this test file, so
+      // BillingLimitsService.getActivePlan() falls back to the `pro`-keyed
+      // Plan (see billing-limits.service.ts). Seeding just that Plan is
+      // therefore enough to exercise the real cap-enforcement path.
+      const currentActiveMembers = await teamMemberModel.countDocuments({
+        active: true,
+      });
+
+      await planModel.findOneAndUpdate(
+        { key: 'pro' },
+        {
+          $set: {
+            key: 'pro',
+            name: 'Pro',
+            price: 49,
+            period: 'month',
+            unitCap: null,
+            teamCap: currentActiveMembers,
+          },
+        },
+        { upsert: true },
+      );
+
+      const res = await request(app.getHttpServer())
+        .post('/team/invites')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ email: 'over-cap-hire@bethy.app', role: Role.MEMBER })
+        .expect(409);
+
+      expect(res.body).toEqual(
+        expect.objectContaining({ statusCode: 409, error: 'Conflict' }),
+      );
     });
   });
 });

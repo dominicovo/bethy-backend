@@ -1,6 +1,8 @@
 import {
   BadRequestException,
   ConflictException,
+  forwardRef,
+  Inject,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -22,6 +24,7 @@ import { UsersService } from '../users/users.service';
 import { MailService } from '../mail/mail.service';
 import { AuthService } from '../auth/auth.service';
 import { Role } from '../../common/enums/role.enum';
+import { BillingLimitsService } from '../billing/billing-limits.service';
 
 @Injectable()
 export class TeamInvitesService {
@@ -34,6 +37,8 @@ export class TeamInvitesService {
     private mailService: MailService,
     private authService: AuthService,
     private config: ConfigService,
+    @Inject(forwardRef(() => BillingLimitsService))
+    private billingLimitsService: BillingLimitsService,
   ) {}
 
   async createInvite(dto: CreateTeamInviteDto): Promise<TeamInviteDocument> {
@@ -44,6 +49,8 @@ export class TeamInvitesService {
     if (existingUser) {
       throw new ConflictException('A user with this email already exists');
     }
+
+    await this.billingLimitsService.checkTeamCap(1);
 
     const token = randomBytes(32).toString('hex');
     const invite = await this.inviteModel.create({

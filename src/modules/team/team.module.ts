@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { TeamMember, TeamMemberSchema } from './schemas/team-member.schema';
 import { TeamInvite, TeamInviteSchema } from './schemas/team-invite.schema';
@@ -9,6 +9,7 @@ import { TeamInvitesController } from './team-invites.controller';
 import { UsersModule } from '../users/users.module';
 import { AuthModule } from '../auth/auth.module';
 import { MailModule } from '../mail/mail.module';
+import { BillingModule } from '../billing/billing.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { MailModule } from '../mail/mail.module';
     UsersModule,
     AuthModule,
     MailModule,
+    forwardRef(() => BillingModule),
   ],
   providers: [TeamService, TeamInvitesService],
   controllers: [TeamController, TeamInvitesController],

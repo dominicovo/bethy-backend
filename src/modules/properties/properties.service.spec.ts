@@ -7,6 +7,8 @@ import { Tenant } from '../tenants/schemas/tenant.schema';
 import { CreatePropertyDto } from './dto/create-property.dto';
 import { UpdatePropertyDto } from './dto/update-property.dto';
 import { PropertyHasTenantsException } from '../../common/exceptions/property-has-tenants.exception';
+import { BillingLimitsService } from '../billing/billing-limits.service';
+import { PlanLimitExceededException } from '../../common/exceptions/plan-limit-exceeded.exception';
 
 describe('PropertiesService', () => {
   let service: PropertiesService;
@@ -22,6 +24,7 @@ describe('PropertiesService', () => {
     find: jest.fn(),
     countDocuments: jest.fn(),
   };
+  const billingLimitsService = { checkUnitCap: jest.fn() };
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
@@ -29,10 +32,12 @@ describe('PropertiesService', () => {
         PropertiesService,
         { provide: getModelToken(Property.name), useValue: mockPropertyModel },
         { provide: getModelToken(Tenant.name), useValue: mockTenantModel },
+        { provide: BillingLimitsService, useValue: billingLimitsService },
       ],
     }).compile();
     service = module.get(PropertiesService);
     jest.clearAllMocks();
+    billingLimitsService.checkUnitCap.mockResolvedValue(undefined);
   });
 
   it('creates a property with the given fields', async () => {
@@ -56,6 +61,68 @@ describe('PropertiesService', () => {
       expect.objectContaining({ name: '221B Baker Street' }),
     );
     expect(result.name).toBe('221B Baker Street');
+  });
+
+  it('checks the unit cap for the number of units being created', async () => {
+    mockPropertyModel.create.mockResolvedValue({ _id: 'p1', units: [] });
+
+    const dto: CreatePropertyDto = {
+      name: 'Rose Cottage',
+      address: 'Rose Lane',
+      city: 'Bath',
+      status: 'Vacant',
+      houseType: 'Bungalow',
+      propertyType: 'Residential',
+      occupancyType: 'Vacant',
+      units: [
+        { label: 'Unit A', rentAmount: 900, status: 'AVAILABLE' },
+        { label: 'Unit B', rentAmount: 950, status: 'AVAILABLE' },
+      ],
+    };
+
+    await service.create(dto);
+
+    expect(billingLimitsService.checkUnitCap).toHaveBeenCalledWith(2);
+  });
+
+  it('calls checkUnitCap(0) when creating a property with no units', async () => {
+    mockPropertyModel.create.mockResolvedValue({ _id: 'p1' });
+
+    const dto: CreatePropertyDto = {
+      name: 'Rose Cottage',
+      address: 'Rose Lane',
+      city: 'Bath',
+      status: 'Vacant',
+      houseType: 'Bungalow',
+      propertyType: 'Residential',
+      occupancyType: 'Vacant',
+    };
+
+    await service.create(dto);
+
+    expect(billingLimitsService.checkUnitCap).toHaveBeenCalledWith(0);
+  });
+
+  it('rejects property creation when the unit cap would be exceeded', async () => {
+    billingLimitsService.checkUnitCap.mockRejectedValue(
+      new PlanLimitExceededException('Unit cap exceeded'),
+    );
+
+    const dto: CreatePropertyDto = {
+      name: 'Rose Cottage',
+      address: 'Rose Lane',
+      city: 'Bath',
+      status: 'Vacant',
+      houseType: 'Bungalow',
+      propertyType: 'Residential',
+      occupancyType: 'Vacant',
+      units: [{ label: 'Unit A', rentAmount: 900, status: 'AVAILABLE' }],
+    };
+
+    await expect(service.create(dto)).rejects.toThrow(
+      PlanLimitExceededException,
+    );
+    expect(mockPropertyModel.create).not.toHaveBeenCalled();
   });
 
   it('searches by name or address when a search term is given', async () => {
@@ -127,6 +194,78 @@ describe('PropertiesService', () => {
     ).rejects.toThrow(NotFoundException);
   });
 
+  it('checks the unit cap when an update increases the total unit count', async () => {
+    mockPropertyModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        _id: 'p1',
+        units: [{ label: 'Unit A' }],
+      }),
+    });
+    mockPropertyModel.findByIdAndUpdate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ _id: 'p1', units: [] }),
+    });
+
+    const dto: UpdatePropertyDto = {
+      units: [
+        { label: 'Unit A', rentAmount: 900, status: 'AVAILABLE' },
+        { label: 'Unit B', rentAmount: 950, status: 'AVAILABLE' },
+      ],
+    };
+
+    await service.update('p1', dto);
+
+    expect(billingLimitsService.checkUnitCap).toHaveBeenCalledWith(1);
+  });
+
+  it('rejects an update when the additional units would exceed the cap', async () => {
+    mockPropertyModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ _id: 'p1', units: [] }),
+    });
+    billingLimitsService.checkUnitCap.mockRejectedValue(
+      new PlanLimitExceededException('Unit cap exceeded'),
+    );
+
+    const dto: UpdatePropertyDto = {
+      units: [{ label: 'Unit A', rentAmount: 900, status: 'AVAILABLE' }],
+    };
+
+    await expect(service.update('p1', dto)).rejects.toThrow(
+      PlanLimitExceededException,
+    );
+    expect(mockPropertyModel.findByIdAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('does not check the unit cap when an update decreases the unit count', async () => {
+    mockPropertyModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        _id: 'p1',
+        units: [{ label: 'Unit A' }, { label: 'Unit B' }],
+      }),
+    });
+    mockPropertyModel.findByIdAndUpdate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ _id: 'p1', units: [] }),
+    });
+
+    const dto: UpdatePropertyDto = {
+      units: [{ label: 'Unit A', rentAmount: 900, status: 'AVAILABLE' }],
+    };
+
+    await service.update('p1', dto);
+
+    expect(billingLimitsService.checkUnitCap).not.toHaveBeenCalled();
+  });
+
+  it('does not check the unit cap when an update omits the units field', async () => {
+    mockPropertyModel.findByIdAndUpdate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ _id: 'p1', name: 'Updated' }),
+    });
+
+    await service.update('p1', { name: 'Updated' });
+
+    expect(billingLimitsService.checkUnitCap).not.toHaveBeenCalled();
+    expect(mockPropertyModel.findById).not.toHaveBeenCalled();
+  });
+
   it('removes a property when it exists', async () => {
     mockPropertyModel.findById.mockReturnValue({
       exec: jest.fn().mockResolvedValue({ _id: 'p1' }),
@@ -168,6 +307,7 @@ describe('PropertiesService — tenant relationship', () => {
     find: jest.fn(),
     countDocuments: jest.fn(),
   };
+  const billingLimitsService = { checkUnitCap: jest.fn() };
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
@@ -175,10 +315,12 @@ describe('PropertiesService — tenant relationship', () => {
         PropertiesService,
         { provide: getModelToken(Property.name), useValue: mockPropertyModel },
         { provide: getModelToken(Tenant.name), useValue: mockTenantModel },
+        { provide: BillingLimitsService, useValue: billingLimitsService },
       ],
     }).compile();
     service = module.get(PropertiesService);
     jest.clearAllMocks();
+    billingLimitsService.checkUnitCap.mockResolvedValue(undefined);
   });
 
   it('lists tenants linked to a property', async () => {

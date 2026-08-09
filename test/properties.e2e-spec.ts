@@ -13,12 +13,14 @@ import {
 } from '../src/modules/auth/schemas/otp-code.schema';
 import { User, UserDocument } from '../src/modules/users/schemas/user.schema';
 import { Role } from '../src/common/enums/role.enum';
+import { Plan, PlanDocument } from '../src/modules/billing/schemas/plan.schema';
 
 describe('Properties (e2e)', () => {
   let app: INestApplication<App>;
   let mongod: MongoMemoryServer;
   let otpModel: Model<OtpCodeDocument>;
   let userModel: Model<UserDocument>;
+  let planModel: Model<PlanDocument>;
   let memberAccessToken: string;
   let managerAccessToken: string;
 
@@ -96,6 +98,7 @@ describe('Properties (e2e)', () => {
 
     otpModel = moduleRef.get(getModelToken(OtpCode.name));
     userModel = moduleRef.get(getModelToken(User.name));
+    planModel = moduleRef.get(getModelToken(Plan.name));
 
     memberAccessToken = await registerAndVerify('Mia Member', 'mia@bethy.app');
     managerAccessToken = await registerAndVerify(
@@ -253,5 +256,54 @@ describe('Properties (e2e)', () => {
     };
     expect(deleteBody.statusCode).toBe(409);
     expect(deleteBody.error).toBe('Conflict');
+  });
+
+  it('rejects property creation that would exceed the plan unit cap with a 409', async () => {
+    // No Subscription document is ever created in this test file, so
+    // BillingLimitsService.getActivePlan() falls back to the `pro`-keyed
+    // Plan (see billing-limits.service.ts). Seeding just that Plan is
+    // therefore enough to make the real cap-enforcement path run — no
+    // Subscription needed.
+    const existing = await request(app.getHttpServer())
+      .get('/properties')
+      .set('Authorization', `Bearer ${managerAccessToken}`)
+      .expect(200);
+    const currentUnitTotal = (
+      existing.body as Array<{ units?: unknown[] }>
+    ).reduce((sum, p) => sum + (p.units?.length ?? 0), 0);
+
+    await planModel.findOneAndUpdate(
+      { key: 'pro' },
+      {
+        $set: {
+          key: 'pro',
+          name: 'Pro',
+          price: 49,
+          period: 'month',
+          unitCap: currentUnitTotal,
+          teamCap: null,
+        },
+      },
+      { upsert: true },
+    );
+
+    const res = await request(app.getHttpServer())
+      .post('/properties')
+      .set('Authorization', `Bearer ${managerAccessToken}`)
+      .send({
+        name: 'Over Cap Cottage',
+        address: 'Cap Lane',
+        city: 'Bath',
+        status: 'Vacant',
+        houseType: 'Bungalow',
+        propertyType: 'Residential',
+        occupancyType: 'Vacant',
+        units: [{ label: 'Unit A', rentAmount: 500, status: 'AVAILABLE' }],
+      })
+      .expect(409);
+
+    expect(res.body).toEqual(
+      expect.objectContaining({ statusCode: 409, error: 'Conflict' }),
+    );
   });
 });

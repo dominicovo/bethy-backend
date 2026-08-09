@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  forwardRef,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Property, PropertyDocument } from './schemas/property.schema';
@@ -6,6 +11,7 @@ import { Tenant, TenantDocument } from '../tenants/schemas/tenant.schema';
 import { CreatePropertyDto } from './dto/create-property.dto';
 import { UpdatePropertyDto } from './dto/update-property.dto';
 import { PropertyHasTenantsException } from '../../common/exceptions/property-has-tenants.exception';
+import { BillingLimitsService } from '../billing/billing-limits.service';
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -16,6 +22,8 @@ export class PropertiesService {
   constructor(
     @InjectModel(Property.name) private propertyModel: Model<PropertyDocument>,
     @InjectModel(Tenant.name) private tenantModel: Model<TenantDocument>,
+    @Inject(forwardRef(() => BillingLimitsService))
+    private billingLimitsService: BillingLimitsService,
   ) {}
 
   findAll(search?: string): Promise<PropertyDocument[]> {
@@ -36,11 +44,20 @@ export class PropertiesService {
     return property;
   }
 
-  create(dto: CreatePropertyDto): Promise<PropertyDocument> {
+  async create(dto: CreatePropertyDto): Promise<PropertyDocument> {
+    await this.billingLimitsService.checkUnitCap(dto.units?.length ?? 0);
     return this.propertyModel.create(dto);
   }
 
   async update(id: string, dto: UpdatePropertyDto): Promise<PropertyDocument> {
+    if (dto.units) {
+      const current = await this.findById(id);
+      const additional = dto.units.length - current.units.length;
+      if (additional > 0) {
+        await this.billingLimitsService.checkUnitCap(additional);
+      }
+    }
+
     const updated = await this.propertyModel
       .findByIdAndUpdate(id, dto, { new: true })
       .exec();
