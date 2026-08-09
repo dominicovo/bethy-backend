@@ -5,6 +5,7 @@ import { Task, TaskSchema } from '../project-task/schemas/task.schema';
 import { Invoice, InvoiceSchema } from '../billing/schemas/invoice.schema';
 import { ReportsService } from './reports.service';
 import { ExportService } from './export.service';
+import { ReportsController } from './reports.controller';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { ExportService } from './export.service';
       { name: Invoice.name, schema: InvoiceSchema },
     ]),
   ],
+  controllers: [ReportsController],
   providers: [ReportsService, ExportService],
   exports: [ReportsService, ExportService],
 })
