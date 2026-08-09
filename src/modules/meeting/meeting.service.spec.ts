@@ -1,9 +1,10 @@
 import { Test } from '@nestjs/testing';
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import { MeetingService } from './meeting.service';
 import { Meeting } from './schemas/meeting.schema';
 import { CreateMeetingDto } from './dto/create-meeting.dto';
+import { Role } from '../../common/enums/role.enum';
 
 describe('MeetingService', () => {
   let service: MeetingService;
@@ -82,5 +83,82 @@ describe('MeetingService', () => {
       expect.objectContaining({ hostId: 'u1', status: 'upcoming' }),
     );
     expect(result.status).toBe('upcoming');
+  });
+});
+
+describe('MeetingService ownership checks', () => {
+  let service: MeetingService;
+  const mockModel = { find: jest.fn(), findById: jest.fn(), create: jest.fn() };
+
+  const hostMeeting = {
+    _id: 'm1',
+    hostId: { toString: () => 'host-1' },
+    status: 'upcoming',
+    save: jest.fn(),
+    deleteOne: jest.fn(),
+  };
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      providers: [
+        MeetingService,
+        { provide: getModelToken(Meeting.name), useValue: mockModel },
+      ],
+    }).compile();
+    service = module.get(MeetingService);
+    jest.clearAllMocks();
+
+    mockModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(hostMeeting),
+    });
+    hostMeeting.save.mockResolvedValue({ ...hostMeeting, title: 'Updated' });
+    hostMeeting.deleteOne.mockResolvedValue(undefined);
+  });
+
+  it('allows the host to update their own meeting', async () => {
+    const result = await service.update(
+      'm1',
+      { userId: 'host-1', email: 'h@bethy.app', role: Role.MEMBER },
+      { title: 'Updated' },
+    );
+    expect(result.title).toBe('Updated');
+  });
+
+  it('allows an Admin to update a meeting they do not host', async () => {
+    const result = await service.update(
+      'm1',
+      { userId: 'other-user', email: 'a@bethy.app', role: Role.ADMIN },
+      { title: 'Updated' },
+    );
+    expect(result.title).toBe('Updated');
+  });
+
+  it("rejects a non-host, non-admin member from updating someone else's meeting", async () => {
+    await expect(
+      service.update(
+        'm1',
+        { userId: 'other-user', email: 'm@bethy.app', role: Role.MEMBER },
+        { title: 'Updated' },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it("rejects a non-host, non-admin member from deleting someone else's meeting", async () => {
+    await expect(
+      service.remove('m1', {
+        userId: 'other-user',
+        email: 'm@bethy.app',
+        role: Role.MEMBER,
+      }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('allows the host to delete their own meeting', async () => {
+    await service.remove('m1', {
+      userId: 'host-1',
+      email: 'h@bethy.app',
+      role: Role.MEMBER,
+    });
+    expect(hostMeeting.deleteOne).toHaveBeenCalled();
   });
 });

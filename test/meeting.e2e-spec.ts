@@ -6,11 +6,14 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { AppModule } from '../src/app.module';
 import { UsersService } from '../src/modules/users/users.service';
 import { AuthService } from '../src/modules/auth/auth.service';
+import { Role } from '../src/common/enums/role.enum';
 
 describe('MeetingModule (e2e)', () => {
   let app: INestApplication<App>;
   let mongod: MongoMemoryServer;
   let hostToken: string;
+  let nonHostToken: string;
+  let adminToken: string;
 
   beforeAll(async () => {
     mongod = await MongoMemoryServer.create();
@@ -59,6 +62,33 @@ describe('MeetingModule (e2e)', () => {
     });
     hostToken = (
       await authService.issueTokens(host._id.toString(), host.email, host.role)
+    ).accessToken;
+
+    const nonHost = await usersService.create({
+      name: 'Non Host',
+      email: 'nonhost@bethy.app',
+      isEmailVerified: true,
+    });
+    nonHostToken = (
+      await authService.issueTokens(
+        nonHost._id.toString(),
+        nonHost.email,
+        nonHost.role,
+      )
+    ).accessToken;
+
+    const admin = await usersService.create({
+      name: 'Admin User',
+      email: 'admin@bethy.app',
+      isEmailVerified: true,
+      role: Role.ADMIN,
+    });
+    adminToken = (
+      await authService.issueTokens(
+        admin._id.toString(),
+        admin.email,
+        admin.role,
+      )
     ).accessToken;
   });
 
@@ -118,5 +148,73 @@ describe('MeetingModule (e2e)', () => {
       .get('/meetings/000000000000000000000000')
       .set('Authorization', `Bearer ${hostToken}`)
       .expect(404);
+  });
+
+  it('allows the host to update their own meeting', async () => {
+    const createRes = await request(app.getHttpServer())
+      .post('/meetings')
+      .set('Authorization', `Bearer ${hostToken}`)
+      .send({
+        title: 'Design review',
+        date: '2026-09-02T10:00:00.000Z',
+        startTime: '10:00',
+        endTime: '10:30',
+        location: 'Zoom',
+        type: 'Design',
+      })
+      .expect(201);
+
+    const updateRes = await request(app.getHttpServer())
+      .patch(`/meetings/${(createRes.body as { _id: string })._id}`)
+      .set('Authorization', `Bearer ${hostToken}`)
+      .send({ status: 'live' })
+      .expect(200);
+    expect((updateRes.body as { status: string }).status).toBe('live');
+  });
+
+  it("rejects a non-host, non-admin user from updating or deleting someone else's meeting", async () => {
+    const createRes = await request(app.getHttpServer())
+      .post('/meetings')
+      .set('Authorization', `Bearer ${hostToken}`)
+      .send({
+        title: 'Client sync',
+        date: '2026-09-03T10:00:00.000Z',
+        startTime: '10:00',
+        endTime: '10:30',
+        location: 'Zoom',
+        type: 'Client',
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .patch(`/meetings/${(createRes.body as { _id: string })._id}`)
+      .set('Authorization', `Bearer ${nonHostToken}`)
+      .send({ status: 'live' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .delete(`/meetings/${(createRes.body as { _id: string })._id}`)
+      .set('Authorization', `Bearer ${nonHostToken}`)
+      .expect(403);
+  });
+
+  it('allows an Admin to delete a meeting they do not host', async () => {
+    const createRes = await request(app.getHttpServer())
+      .post('/meetings')
+      .set('Authorization', `Bearer ${hostToken}`)
+      .send({
+        title: 'Strategy offsite',
+        date: '2026-09-04T10:00:00.000Z',
+        startTime: '10:00',
+        endTime: '10:30',
+        location: 'HQ',
+        type: 'Strategy',
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .delete(`/meetings/${(createRes.body as { _id: string })._id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
   });
 });
